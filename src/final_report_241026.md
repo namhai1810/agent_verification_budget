@@ -8,9 +8,13 @@
 
 **Trạng thái hiện tại:** Phase 1–3 và các controller ML đã được phân tích; CBV-Bench V2 đã hoàn tất HumanEval L2, BigCodeBench L1/L2 và giữ LiveCodeBench L2 ở trạng thái partial đã audit 171/175.
 
+**Báo cáo cập nhật mới:** [Qwen3.8 Full-Tree 297-task và paper-adapted baselines](final_report_221126.md)
+
 > Báo cáo này được tổng hợp trực tiếp từ các JSONL records và run-specific reports. Các lần lặp `R=3` chỉ được dùng để kiểm tra tính tái lập, không được tính như ba tập task độc lập.
 
-![Dashboard kết quả](../results/final_report_241026/final_results_dashboard.png)
+> **Light preview:** report chỉ render các figure tổng hợp quan trọng; các figure còn lại là link mở theo nhu cầu.
+
+![Dashboard kết quả](../results/final_report_241026/previews/01_final_results_dashboard_cfc764a186.jpg)
 
 ## 1. Tóm tắt điều hành
 
@@ -190,7 +194,7 @@ Theo checkpoint trên 163 analyzable tasks:
 
 ## 7. Case studies từ artifact logs
 
-![Các can thiệp helpful và harmful](../results/final_report_241026/teacher_intervention_case_studies.png)
+![Các can thiệp helpful và harmful](../results/final_report_241026/previews/02_teacher_intervention_case_studies_710ef7b35c.jpg)
 
 ### 7.1 Helpful — `HumanEval/26`, CP1
 
@@ -406,7 +410,7 @@ Delta_pred = Q_verify - Q_skip
 
 ## 16. Intended training flow
 
-![Phase 2 training flow](../results/final_report_241026/phase2_training_flow.png)
+[Figure — Phase 2 training flow](../results/final_report_241026/previews/03_phase2_training_flow_5e9dd01962.jpg)
 
 Flow thực tế:
 
@@ -438,7 +442,7 @@ Controller không được xem risk/prediction của checkpoint tương lai trư
 
 ## 17. Quá trình training của ba model
 
-![Phase 2 model training diagnostics](../results/final_report_241026/phase2_model_training_diagnostics.png)
+[Figure — Phase 2 model training diagnostics](../results/final_report_241026/previews/04_phase2_model_training_diagnostics_ce52b5b490.jpg)
 
 Ba model được chọn vì ba mục đích khác nhau:
 
@@ -458,9 +462,9 @@ Threshold khác nhau giữa các outer folds vì được tune độc lập tron
 
 ## 18. Kết quả Phase 2
 
-![Phase 2 policy comparison](../results/phase2/policy_comparison.png)
+[Figure — Phase 2 policy comparison](../results/final_report_241026/previews/05_policy_comparison_b48c2ca073.jpg)
 
-![Phase 2 accuracy versus cost](../results/phase2/accuracy_vs_cost.png)
+[Figure — Phase 2 accuracy versus cost](../results/final_report_241026/previews/06_accuracy_vs_cost_1de8119857.jpg)
 
 | Method | Accuracy | Gain vs Never | Teacher calls | Teacher tokens | Helpful / Harmful |
 |---|---:|---:|---:|---:|---:|
@@ -555,7 +559,7 @@ Validation sau thay đổi:
 
 Mục tiêu của vòng này là kiểm tra xem Boosting yếu do family model hay do search space và routing policy còn quá đơn giản. Toàn bộ quá trình chỉ dùng 417 paired records đã có; không gọi lại Child, Teacher hoặc evaluator.
 
-![Phase 2 optimization comparison](../results/phase2_optimization/optimization_comparison.png)
+[Figure — Phase 2 optimization comparison](../results/final_report_241026/previews/07_optimization_comparison_3997ce9f2c.jpg)
 
 ### Những gì đã thay đổi và mục đích
 
@@ -640,7 +644,7 @@ Mục tiêu của Phase 3 là kiểm tra Downstream-Aware Verification trên m�
 
 > **Trạng thái cuối: COMPLETE.** Baseline đủ **100/100** và intervention pairs đủ **300/300**. Pair `LiveCodeBench/abc400_d`, CP3 từng thiếu vì output Teacher chạm context 4096; sau khi tăng context lên 8192 và resume đúng run ID, pair cuối đã hoàn thành. Các estimate CP1/CP2/CP3 dưới đây là task-complete.
 
-![LiveCodeBench 100-task dashboard](../results/livecodebench/report/livecodebench_100_dashboard.png)
+[Figure — LiveCodeBench 100-task dashboard](../results/final_report_241026/previews/08_livecodebench_100_dashboard_342f5a0693.jpg)
 
 ### 22.1. Độ đầy đủ và recovery audit
 
@@ -725,7 +729,7 @@ Run Hard extension sử dụng 75 task còn lại của frozen LiveCodeBench v6 
 
 > **Trạng thái: PRELIMINARY / 1 PAIR MISSING.** Baseline đủ **75/75**; intervention pairs đạt **224/225**. CP2 và CP3 đủ 75/75; CP1 có 74/75. Pair thiếu là `LiveCodeBench/arc191_d`, CP1, do response JSON bị cắt với `JSONDecodeError: Unterminated string`. Không chuyển pair này thành `Y=0`.
 
-![LiveCodeBench Hard-75 dashboard](../results/livecodebench_hard_extension/report/livecodebench_hard_extension_dashboard.png)
+[Figure — LiveCodeBench Hard-75 dashboard](../results/final_report_241026/previews/09_livecodebench_hard_extension_dashboard_28f7d5e659.jpg)
 
 ### 23.1. Recovery evaluator timeout
 
@@ -845,7 +849,7 @@ Không chạy lại Student, Teacher hoặc evaluator. Tất cả labels đều 
 
 `LiveCodeBench/arc191_d` bị loại toàn bộ khỏi ML dataset vì chỉ có CP2/CP3 và thiếu CP1. Không giữ hai checkpoint lẻ vì policy sequence cần đủ CP1/CP2/CP3 trên cùng một task; loại nguyên task cũng tránh selection bias và sai lệch cost simulation.
 
-![Combined Phase-2 data overview](../results/combined_phase2_optimized/combined_data_overview.png)
+[Figure — Combined Phase-2 data overview](../results/final_report_241026/previews/10_combined_data_overview_89eea43c1d.jpg)
 
 ### 24.3. Leakage-safe protocol
 
@@ -892,7 +896,7 @@ Cấu hình được chọn từ train-only inner folds:
 | Always Verify CP3 | 42.86% | +3.17 pp | [−3.17, +9.52] | 63 | 141,723 | 3 / 1 |
 | Offline Oracle | 49.21% | +9.52 pp | [+3.17, +17.46] | 6 | 10,082 | 6 / 0 |
 
-![Combined Phase-2 model optimization](../results/combined_phase2_optimized/combined_model_optimization.png)
+[Figure — Combined Phase-2 model optimization](../results/final_report_241026/previews/11_combined_model_optimization_6b3dabb9bf.jpg)
 
 ### 24.6. Trước và sau expanded optimization
 
@@ -1011,7 +1015,7 @@ Accuracy trong bảng bên dưới là **final coding accuracy sau khi controlle
 
 Các reference trên cùng 35 task: Never Verify = 17.14%, Always-CP2 = 22.86% với 35 calls và Offline Oracle = 22.86% với 2 calls.
 
-![LiveCodeBench-only vs Combined](../results/livecodebench_only_phase2_optimized/livecodebench_training_mode_comparison.png)
+[Figure — LiveCodeBench-only vs Combined](../results/final_report_241026/previews/12_livecodebench_training_mode_comparison_923efba554.jpg)
 
 ### 25.5. Vì sao Compact Boosting tăng một task
 
@@ -1092,7 +1096,7 @@ LiveCodeBench đã lưu 1,380 trajectories: 171 task có đủ tám nhánh, ba t
 Level 1 và một task chưa có trajectory hợp lệ. Vì vậy mọi bảng Level 2 bên dưới dùng
 matched subset 171 task; không trộn các sequence có cỡ mẫu khác nhau.
 
-![CBV-Bench Level 2 dashboard](../results/cbv_bench_analysis_26102026/figures/cbv_level2_dashboard.png)
+[Figure — CBV-Bench Level 2 dashboard](../results/final_report_241026/previews/13_cbv_level2_dashboard_f01b7bc710.jpg)
 
 ### 26.3. Accuracy theo fixed sequence
 
@@ -1119,7 +1123,7 @@ HumanEval đạt fixed-sequence accuracy cao nhất khi verify cả ba checkpoin
 LiveCodeBench, **SVV** tốt hơn **VVV** dù dùng ít token hơn: việc thêm CP1 verification
 không tạo gain trung bình và có thể làm kết quả xấu đi.
 
-![CBV-Bench accuracy heatmap](../results/cbv_bench_analysis_26102026/figures/accuracy_heatmap.png)
+[Figure — CBV-Bench accuracy heatmap](../results/final_report_241026/previews/14_accuracy_heatmap_ca5f671831.jpg)
 
 ### 26.4. Conditional checkpoint effects
 
@@ -1217,7 +1221,7 @@ chỉ dùng train trajectories; validation và frozen-test outcomes không đư�
 
 ### 27.1. Snapshot full-scale trước train extension (28/10/2026)
 
-![CBV-Bench coverage theo level](../results/cbv_bench_all_28102026/figures/dataset_level_coverage.png)
+[Figure — CBV-Bench coverage theo level](../results/final_report_241026/previews/15_dataset_level_coverage_d6c78e653a.jpg)
 
 *Hình 27.1 — Inventory của toàn bộ dữ liệu paired hiện có. Bốn cột `SSS/VSS/SVS/SSV` là Level 1; bốn cột `VVS/VSV/SVV/VVV` là các nhánh multi-verification bổ sung để một task đạt Level 2.*
 
@@ -1238,7 +1242,7 @@ Như vậy, inventory dùng được hiện tại gồm:
 - 250 BigCodeBench Natural L2 là subset của pool 1,096 BigCodeBench L1. Khi tính số
   unique tasks hoặc chia split tuyệt đối không cộng lặp 250 task này.
 
-![CBV-Bench full-scale dashboard](../results/cbv_bench_all_28102026/figures/cbv_bench_dashboard.png)
+![CBV-Bench full-scale dashboard](../results/final_report_241026/previews/16_cbv_bench_dashboard_a049248124.jpg)
 
 *Hình 27.2 — Dashboard tổng hợp coverage theo level, số trajectory, accuracy gain, checkpoint effect, helpful/harmful intervention và chi phí Teacher. Accuracy chỉ dùng các task-rollout paired-complete.*
 
@@ -1273,11 +1277,11 @@ Quy ước sequence theo thứ tự `CP1 Planner → CP2 Coder → CP3 Reviewer`
 | BigCodeBench L1 full | 1,096 | 31.48% | **SSV 36.13%** (+4.65 pp) | **SSV 36.13%** (+4.65 pp) | 1,968 |
 | BigCodeBench Natural L2 | 250 | 31.60% | **SVS 36.00%** (+4.40 pp) | **VVV 40.40%** (+8.80 pp) | 4,900 |
 
-![Accuracy theo sequence](../results/cbv_bench_all_28102026/figures/accuracy_by_sequence.png)
+[Figure — Accuracy theo sequence](../results/final_report_241026/previews/17_accuracy_by_sequence_79982254c8.jpg)
 
 *Hình 27.3 — Accuracy paired của từng chuỗi. Không có một sequence duy nhất tối ưu trên mọi dataset: HumanEval và BigCodeBench L2 thích VVV, LiveCodeBench thích SVV, còn BigCodeBench L1 chỉ cần SSV.*
 
-![Accuracy–Teacher-token trade-off](../results/cbv_bench_all_28102026/figures/accuracy_cost_frontier.png)
+[Figure — Accuracy–Teacher-token trade-off](../results/final_report_241026/previews/18_accuracy_cost_frontier_6fb5c60ed1.jpg)
 
 *Hình 27.4 — Các operating points accuracy–cost quan sát được. Đường này thể hiện toàn bộ điểm thực nghiệm; khi dùng trong paper cần lọc các điểm bị dominated để tạo strict Pareto frontier.*
 
@@ -1329,7 +1333,7 @@ Protocol thống kê:
 - Wilson 95% interval cho Helpful/Harmful, rescue và damage rates;
 - kết quả dưới đây là exploratory, chưa correction cho multiple comparisons.
 
-![CBV-Bench statistical validation](../results/cbv_bench_all_28102026/figures/statistical_validation.png)
+![CBV-Bench statistical validation](../results/final_report_241026/previews/19_statistical_validation_2dbb286ad7.jpg)
 
 *Hình 27.5 — Bên trái: Level 1 gain và task-clustered bootstrap 95% CI. Bên phải: diverging count làm nổi bật số task hiếm mà best multi tốt hơn hoặc kém best single; số task bằng nhau được ghi riêng để không che mất tín hiệu nhỏ.*
 
@@ -1388,7 +1392,7 @@ Trong các conditional interaction contrasts, zero interaction chiếm khoảng 
 ba Level 2 collections. Positive và negative interactions đều tồn tại với quy mô tương
 đương; history của verification có ảnh hưởng thật nhưng thưa.
 
-![Strict accuracy–cost Pareto frontier](../results/cbv_bench_all_28102026/figures/strict_pareto_frontier.png)
+[Figure — Strict accuracy–cost Pareto frontier](../results/final_report_241026/previews/20_strict_pareto_frontier_ce4fae93e4.jpg)
 
 *Hình 27.6 — Chỉ nối các operating point nondominated. Điểm xám dùng nhiều token hơn nhưng không đạt accuracy cao hơn một điểm khác.*
 
@@ -1478,7 +1482,7 @@ reuse bốn nhánh Level 1 tương thích và không thay đổi validation/test
 cấp các task cũ, tổng số unique task IDs vẫn là 1,434; không được cộng 150 lần nữa vào
 task count.
 
-![CBV-Bench inventory sau train Level-2 extension](../results/cbv_train_l2_extension_12112026/combined_summary/figures/cbv_data_inventory_after_extension.png)
+![CBV-Bench inventory sau train Level-2 extension](../results/final_report_241026/previews/21_cbv_data_inventory_after_extension_782705ad17.jpg)
 
 *Hình 27.7 — Inventory hiện hành. Panel (a) so sánh selected/L1/L2 theo dataset;
 panel (b) chỉ ra toàn bộ +150 nằm trong BigCodeBench train; panel (c) giữ nguyên
@@ -1534,7 +1538,7 @@ các immutable cache entries và provenance được giữ nguyên.
 
 #### 27.9.3. Training signal sau khi gộp dữ liệu cũ và mới
 
-![CBV-Bench train supervision sau extension](../results/cbv_train_l2_extension_12112026/combined_summary/figures/cbv_train_signal_after_extension.png)
+[Figure — CBV-Bench train supervision sau extension](../results/final_report_241026/previews/22_cbv_train_signal_after_extension_034d7f1332.jpg)
 
 *Hình 27.8 — Chỉ dùng 531 train tasks có đủ tám nhánh. Panel (a) là final accuracy
 của từng observed sequence; panel (b) cho thấy mất cân bằng Helpful/Harmful/No-change;
@@ -1612,7 +1616,7 @@ gồm 381 task cũ và 150 BigCodeBench extension. Phân tích chỉ đọc trai
 không truy cập validation/frozen-test outcomes, không train model và không gọi lại
 Student/Teacher.
 
-![Expanded Multi-Verification Synergy Audit](../results/darc_v052_synergy_audit/figures/synergy_audit_summary.png)
+![Expanded Multi-Verification Synergy Audit](../results/final_report_241026/previews/23_synergy_audit_summary_c9e15b6889.jpg)
 
 *Hình 27.9 — Panel (a) phân rã task theo mức verification thực sự cần; panel (b)
 cho thấy 94.77% marginal interventions không đổi final correctness; panel (c) đặt
@@ -1741,7 +1745,7 @@ protocol đã khóa. Cấu hình policy cuối của Focal là:
 Training history thực tế được lưu bên trong từng checkpoint `.pt`. Hình dưới được dựng
 lại trực tiếp từ các history này, không train lại model.
 
-![DARC v0.2 training diagnostics](../results/darc_v02_29102026/figures/darc_v02_training_diagnostics.png)
+[Figure — DARC v0.2 training diagnostics](../results/final_report_241026/previews/24_darc_v02_training_diagnostics_5b6075452f.jpg)
 
 *Hình 28.1 — DARC v0.2 training diagnostics. Panel (a) là mean ± member range của
 final-refit objective cho Focal; panel (b) tách các loss contribution; panel (c) là
@@ -1786,7 +1790,7 @@ Validation cho thấy v0.2 loại bỏ CP1 bias và harmful selections trong sam
 nhưng chưa vượt Joint MLP, C3 hoặc v0.1 về accuracy–cost. Đồng thời, bias chuyển gần
 như hoàn toàn sang CP3 (`137/140` calls).
 
-![DARC v0.2 validation accuracy summary](../results/darc_v02_29102026/figures/darc_v02_validation_accuracy_summary.png)
+[Figure — DARC v0.2 validation accuracy summary](../results/final_report_241026/previews/25_darc_v02_validation_accuracy_summary_f916a8bc20.jpg)
 
 *Hình 28.2 — Full-budget validation accuracy với task-bootstrap 95% CI. DARC v0.2 được
 đánh dấu bằng ngôi sao đỏ; đường đứt là Never Verify. Hình này thể hiện uncertainty
@@ -1811,7 +1815,7 @@ giảm tokens từ 291,765 xuống 254,784 và giảm harmful interventions từ
 Hai phiên bản cùng chọn được 6 Helpful cases, nên phần tăng accuracy của v0.2 chủ yếu
 đến từ **tránh bốn lần verification gây hại**, không phải phát hiện thêm Helpful.
 
-![DARC v0.2 strengths scorecard](../results/darc_v02_29102026/test_evaluation/figures/darc_v02_strengths_scorecard.png)
+[Figure — DARC v0.2 strengths scorecard](../results/final_report_241026/previews/26_darc_v02_strengths_scorecard_42b83ea80d.jpg)
 
 *Hình 28.3 — Paper-style strengths scorecard trên các active policies. DARC v0.2 dẫn
 đầu ba chỉ số verification-efficiency: 0 harmful interventions, ít Teacher calls nhất
@@ -1820,7 +1824,7 @@ Hai phiên bản cùng chọn được 6 Helpful cases, nên phần tăng accura
 final accuracy. Banner phía dưới giữ kết quả downstream chính: 35.65% accuracy và
 +2.78 pp so với Never Verify.*
 
-![DARC v0.2 frozen-test paper summary](../results/darc_v02_29102026/test_evaluation/figures/darc_v02_frozen_test_paper_summary.png)
+![DARC v0.2 frozen-test paper summary](../results/final_report_241026/previews/27_darc_v02_frozen_test_paper_summary_5bfb88d4db.jpg)
 
 *Hình 28.4 — Paper-style frozen-test summary. Panel (a) báo cáo accuracy và 95% CI;
 panel (b) chỉ dùng full-budget point để tránh rối, đồng thời làm nổi bật thay đổi
@@ -1865,7 +1869,7 @@ Audit kiểm tra **4,299 paired states thuộc 1,433 task groups**:
 Vì vậy vấn đề hiện tại không phải label bị tính sai. Vấn đề là **rare-event class
 imbalance**: No-change chiếm 93.1%–96.3% tùy split/checkpoint.
 
-![DARC label distribution audit](../results/darc_v02_29102026/data_audit_oracle/figures/01_label_distribution.png)
+[Figure — DARC label distribution audit](../results/final_report_241026/previews/28_01_label_distribution_71268f4a94.jpg)
 
 *Hình 28.5 — Phân bố Helpful/Harmful/No-change tại CP1, CP2, CP3 trên train,
 validation và frozen test. Train có 1,000 task, validation 217 task và test 216 task;
@@ -1887,7 +1891,7 @@ Trên frozen test, mean actual `Delta` là **+1.85 pp tại CP1**, **+4.17 pp t�
 và **+4.63 pp tại CP3**. Tuy nhiên đây là trung bình hậu nghiệm; nó không có nghĩa
 mọi task nên đợi CP3.
 
-![DARC actual gain audit](../results/darc_v02_29102026/data_audit_oracle/figures/02_actual_gain_audit.png)
+[Figure — DARC actual gain audit](../results/final_report_241026/previews/29_02_actual_gain_audit_a968ad8933.jpg)
 
 *Hình 28.6 — Panel (a) tách Helpful/Harmful rate và net actual gain theo checkpoint;
 panel (b) cho thấy distribution shift theo dataset; panel (c) phân rã 216 test tasks
@@ -1911,7 +1915,7 @@ chọn checkpoint Helpful rẻ nhất cho từng task, sau đó chọn các task
 cost tăng dần. Đây là nghiệm exact của bài toán budgeted replay này vì mỗi task có
 cùng utility `+1` và chỉ được VERIFY tối đa một lần.
 
-![DARC observed-branch Oracle](../results/darc_v02_29102026/data_audit_oracle/figures/03_oracle_upper_bound.png)
+[Figure — DARC observed-branch Oracle](../results/final_report_241026/previews/30_03_oracle_upper_bound_75acf42c7b.jpg)
 
 *Hình 28.7 — Panel (a) so sánh DARC v0.2 với post-hoc Oracle tại cùng actual Teacher
 token spend; panel (b) phân rã accuracy. Oracle nhìn actual outcome/cost nên đường tím
@@ -2016,7 +2020,7 @@ cầu đồng thời: accuracy không thấp hơn v0.2, actual Teacher tokens th
 không tăng Harmful calls. Chỉ `loss_only_flat_focal` qua cả ba điều kiện nên được
 khóa làm DARC v0.3 development candidate trước mọi frozen-test evaluation tương lai.
 
-![DARC v0.3 predictive ablations](../results/darc_v03_30102026/figures/darc_v03_predictive_ablation.png)
+[Figure — DARC v0.3 predictive ablations](../results/final_report_241026/previews/31_darc_v03_predictive_ablation_4bac80c1e6.jpg)
 
 Natural hierarchical đạt validation Helpful AUPRC cao nhất `0.077`, nhưng không tạo
 downstream policy tốt nhất. Ngược lại flat focal chỉ đạt `0.051` Helpful AUPRC nhưng
@@ -2025,7 +2029,7 @@ không thay thế được end-to-end matched-budget evaluation.
 
 ### 29.3. Training dynamics
 
-![DARC v0.3 training diagnostics](../results/darc_v03_30102026/figures/darc_v03_training_diagnostics.png)
+[Figure — DARC v0.3 training diagnostics](../results/final_report_241026/previews/32_darc_v03_training_diagnostics_1f659b31de.jpg)
 
 Đường là median của ba ensemble members; vùng mờ là member-wise range. Final refit
 dùng số epoch đã chọn từ grouped train-OOF và không early-stop trên validation. Các
@@ -2045,9 +2049,9 @@ tại không chứng minh rằng mọi head đã đạt cùng mức tối ưu h�
 | Always CP3 | 41.47% [34.56, 47.93] | 172 | 340,664 | 6 | 0 | 166 | 0/0/172 |
 | Never Verify | 38.71% [32.26, 45.16] | 0 | 0 | 0 | 0 | 0 | 0/0/0 |
 
-![DARC v0.3 validation accuracy-cost](../results/darc_v03_30102026/figures/darc_v03_accuracy_cost.png)
+[Figure — DARC v0.3 validation accuracy-cost](../results/final_report_241026/previews/33_darc_v03_accuracy_cost_4d17a9d26c.jpg)
 
-![DARC v0.3 decision efficiency](../results/darc_v03_30102026/figures/darc_v03_decision_efficiency.png)
+[Figure — DARC v0.3 decision efficiency](../results/final_report_241026/previews/34_darc_v03_decision_efficiency_e89de1f1ba.jpg)
 
 So với v0.2, candidate mới tăng **+1.39 pp** validation accuracy và giảm **31,574
 tokens (11.4%)**, đồng thời tăng Helpful selections từ 6 lên 9 và vẫn giữ Harmful =
@@ -2103,7 +2107,7 @@ generalization audit**, không phải untouched confirmatory evaluation.
 | Always CP3 | 41.47% | **37.50% [31.02, 43.98]** | **+4.63 pp** | 166 | 338,849 | 10/0/156 | 0/0/166 |
 | Never Verify | 38.71% | 32.87% [26.85, 39.35] | 0.00 pp | 0 | 0 | 0/0/0 | 0/0/0 |
 
-![DARC v0.3 validation and frozen-test generalization](../results/darc_v03_30102026/test_evaluation/figures/darc_v03_validation_test_summary.png)
+[Figure — DARC v0.3 validation and frozen-test generalization](../results/final_report_241026/previews/35_darc_v03_validation_test_summary_7254aa6242.jpg)
 
 Validation-to-test accuracy của v0.3 giảm **7.21 pp**, từ 42.86% xuống 35.65%.
 Helpful AUPRC gần như không đổi (`0.051 → 0.052`), nhưng gain correlation giảm
@@ -2138,7 +2142,7 @@ thưa và các baseline còn bỏ trống khoảng 76k tokens ở điểm hợp 
 cho thấy Joint/CP3 đạt 36.11% khi chi khoảng 252k tokens, chỉ cao hơn cap v0.3 khoảng
 9k tokens.
 
-![DARC v0.3 frozen-test frontier](../results/darc_v03_30102026/test_evaluation/figures/darc_v03_frozen_test_frontier.png)
+[Figure — DARC v0.3 frozen-test frontier](../results/final_report_241026/previews/36_darc_v03_frozen_test_frontier_334b66d1b9.jpg)
 
 #### Kết luận sau frozen test
 
@@ -2176,7 +2180,7 @@ Student/Teacher không được gọi lại và mọi outcome/cost đều đến
 
 ### 30.1. Model flow và thay đổi budget semantics
 
-![DARC v0.5 model and budget flow](../results/darc_v05_offline_rl_budgetfix_31102026/figures/darc_v05_budget_semantics_flow.png)
+[Figure — DARC v0.5 model and budget flow](../results/final_report_241026/previews/37_darc_v05_budget_semantics_flow_8c2674be1e.jpg)
 
 *Hình 30.1 — DARC v0.5 chỉ encode state quan sát được. Per-task allowance đi vào
 budget-conditioned value model và dynamic token price; strict action gate dùng
@@ -2265,7 +2269,7 @@ Verify targets bị mask. Mọi validation replay đều có `max_budget_oversho
 
 ### 30.5. Accuracy–cost result
 
-![DARC v0.5 validation efficiency](../results/darc_v05_offline_rl_budgetfix_31102026/figures/darc_v05_efficiency_summary.png)
+![DARC v0.5 validation efficiency](../results/final_report_241026/previews/38_darc_v05_efficiency_summary_e366183f2e.jpg)
 
 *Hình 30.2 — Panel (a) là matched-budget validation frontier; panel (b) so actual
 Teacher tokens tại operating point đầy đủ. DARC được highlight vì đạt cùng 52.04%
@@ -2300,7 +2304,7 @@ evidence rằng raw accuracy đã tăng.
 
 ### 30.6. Training dynamics, insight và giới hạn
 
-![DARC v0.5 training curves](../results/darc_v05_offline_rl_budgetfix_31102026/figures/training_loss.png)
+[Figure — DARC v0.5 training curves](../results/final_report_241026/previews/39_training_loss_9de18dc20a.jpg)
 
 Các insight chính:
 
@@ -2328,7 +2332,7 @@ tasks và ba seeds. Sau Verify đầu tiên, mọi Verify proposal tiếp theo b
 Skip; environment vẫn đi theo đúng branch artifact mới. Không retrain và không dùng
 frozen test.
 
-![Single-Verify accuracy–token frontier](../results/darc_v05_offline_rl/single_verify_audit/figures/accuracy_token_frontier.png)
+[Figure — Single-Verify accuracy–token frontier](../results/final_report_241026/previews/40_accuracy_token_frontier_48624c8195.jpg)
 
 | Budget cap | DARC unrestricted | DARC Single-Verify | Token giảm | Accuracy delta |
 |---:|---:|---:|---:|---:|
@@ -2372,7 +2376,7 @@ task ban đầu. Validation vẫn là đúng 98 task cũ; reference budget vẫn
 tokens/task. Audit xác nhận train/validation overlap bằng 0, metadata model–prompt–workflow
 tương thích và frozen test không được load.
 
-![DARC v0.5 381-vs-531 matched-budget frontier](../results/darc_v05_531_scaling/figures/accuracy_cost_pareto.png)
+![DARC v0.5 381-vs-531 matched-budget frontier](../results/final_report_241026/previews/41_accuracy_cost_pareto_b95460c219.jpg)
 
 *Hình 30.3 — Accuracy–actual-token frontier trên cùng 98 validation tasks. DARC-531
 không tạo điểm Pareto mới; frontier tốt nhất vẫn thuộc DARC-381.*
@@ -2451,7 +2455,7 @@ Level-2 trajectories, chỉ có thêm năm task có thể được cứu; do đ�
 accuracy ceiling là `51/98 = 52.04%`. Cả ba seed DARC đều đạt ceiling này, nhưng
 chi phí khác nhau rất lớn.
 
-![Oracle minimum cost at matched accuracy](../results/darc_bottleneck_diagnostic/figures/01_oracle_minimum_cost.png)
+[Figure — Oracle minimum cost at matched accuracy](../results/final_report_241026/previews/42_01_oracle_minimum_cost_0c03a82308.jpg)
 
 *Hình 30.4 — Chi phí DARC và diagnostic oracle tại cùng 51/98 task đúng. Oracle
 được phép nhìn outcome đã quan sát nên chỉ là lower bound phân tích, không phải
@@ -2475,7 +2479,7 @@ Train có `117/2,667 = 4.39%` Helpful states; validation chỉ có
 đoán toàn bộ No-change vẫn đạt hơn 95%. AUPRC được dùng làm metric chính cho lớp
 Helpful.
 
-![Helpful learnability](../results/darc_bottleneck_diagnostic/figures/02_helpful_learnability.png)
+[Figure — Helpful learnability](../results/final_report_241026/previews/43_02_helpful_learnability_1611566e48.jpg)
 
 *Hình 30.5 — Helpful AUPRC của Logistic Regression, LightGBM và DARC. Đường/giá
 trị prevalence là mức random-ranking tham chiếu; validation không được dùng để
@@ -2508,7 +2512,7 @@ CP3. Tuy nhiên hiệu quả checkpoint phụ thuộc dataset: BigCodeBench mạ
 HumanEval ở CP3, còn LiveCodeBench nghiêng về CP2. Điều này ủng hộ checkpoint- và
 dataset-aware calibration thay vì một global threshold duy nhất.
 
-![DARC policy waste](../results/darc_bottleneck_diagnostic/figures/04_policy_waste.png)
+[Figure — DARC policy waste](../results/final_report_241026/previews/44_04_policy_waste_9e30a19dad.jpg)
 
 *Hình 30.6 — Thành phần Helpful/Harmful/No-change của các Verify calls và actual
 tokens lãng phí bởi No-change tại full budget.*
@@ -2532,7 +2536,7 @@ riêng để tránh suy diễn sai.
 
 #### 30.9.4. Single-Verify, Multi-Verify và giới hạn myopic target
 
-![Single versus multi Verify necessity](../results/darc_bottleneck_diagnostic/figures/06_single_multi_necessity.png)
+[Figure — Single versus multi Verify necessity](../results/final_report_241026/previews/45_06_single_multi_necessity_09288a6b9a.jpg)
 
 *Hình 30.7 — Số task đã đúng bằng SSS, giải được bằng một Verify, thực sự cần nhiều
 Verify, hoặc chưa được giải bởi bất kỳ observed trajectory nào.*
@@ -2828,7 +2832,7 @@ transfer.
 
 ### 33.2. Kết quả trên 28 retrospective held-out tasks
 
-![Qwen3.8 held-out accuracy–token frontier](../results/darc_qwen38_myopic_retrain/figures/heldout_accuracy_cost.png)
+[Figure — Qwen3.8 held-out accuracy–token frontier](../results/final_report_241026/previews/46_heldout_accuracy_cost_3be7d4e213.jpg)
 
 | Policy | Accuracy, task-bootstrap 95% CI | Actual tokens | Calls | Helpful / Harmful / No-change |
 |---|---:|---:|---:|---:|
@@ -2920,7 +2924,7 @@ Do đó mỗi task cung cấp bốn CP1 contrasts (`SS`, `SV`, `VS`, `VV`), tổ
 task-clustered bootstrap; các trajectory trong cùng task không được coi là sample
 độc lập.
 
-![CP1 downstream interaction trên 210 Qwen3.8 Full-8 tasks](../results/qwen38_downstream_interaction_210/figures/cp1_downstream_interaction.png)
+![CP1 downstream interaction trên 210 Qwen3.8 Full-8 tasks](../results/final_report_241026/previews/47_cp1_downstream_interaction_8632284f16.jpg)
 
 *Hình 34.1 — Panel (a) cho thấy net final-accuracy effect của cùng một hành động
 Verify CP1 thay đổi mạnh theo CP2/CP3 continuation. Error bar là task-bootstrap
