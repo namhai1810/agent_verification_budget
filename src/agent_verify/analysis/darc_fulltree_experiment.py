@@ -82,12 +82,37 @@ def _stable_order(keys: tuple[str, ...], seed: int) -> list[str]:
 
 
 def _load(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[Any], Any, FullTreeDataset]:
+    data = config["data"]
+    expected_tasks = int(data["expected_tasks"])
+    matched_rows = {}
+    if data.get("matched_task_manifest"):
+        with Path(data["matched_task_manifest"]).open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        matched_rows = {row["task_key"]: row for row in rows}
+        if len(matched_rows) != len(rows) or len(rows) != expected_tasks:
+            raise ValueError("Wrong task count or duplicate task ID in the matched manifest")
     groups, metadata = load_qwen38_full8_groups(
-        [Path(value) for value in config["data"]["full8_roots"]],
-        frozen_root=Path(config["data"]["frozen_root"]),
-        expected_tasks=int(config["data"]["expected_tasks"]),
+        [Path(value) for value in data["full8_roots"]],
+        frozen_root=Path(data["frozen_root"]),
+        expected_tasks=expected_tasks,
         catalog_splits=("train",),
+        task_keys=set(matched_rows) if matched_rows else None,
     )
+    for key, row in matched_rows.items():
+        source = metadata[key]
+        if source["dataset"] != row["dataset"] or Path(source["checkpoint_path"]).resolve() != Path(
+            row["full8_source"]
+        ).resolve():
+            raise ValueError(f"Full-Tree checkpoint differs from the matched benchmark source for {key}")
+    selection_manifest = data.get("task_selection_manifest")
+    if selection_manifest:
+        manifest = json.loads(Path(selection_manifest).read_text(encoding="utf-8"))
+        selection_group = data["task_selection_group"]
+        selected = [
+            row["task_key"] for row in manifest["tasks"] if row["source_group"] == selection_group
+        ]
+        if len(set(selected)) != len(selected) or set(groups) != set(selected):
+            raise ValueError("Full-Tree tasks do not match the comparison selection manifest")
     states, lookup = build_states(groups)
     tree = build_fulltree_dataset(groups, states, lookup)
     return groups, metadata, states, lookup, tree
@@ -273,6 +298,7 @@ def _strict_policy_replay(
     hard_reserve: int,
     reference_budget: float,
     threshold: float,
+    fold_local_reference: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     total_budget = int(round(fraction * reference_budget * len(tree.task_keys)))
     remaining_global = total_budget
@@ -287,8 +313,12 @@ def _strict_policy_replay(
         while len(prefix) < 3:
             state_column = PREFIX_INDEX[prefix]
             state_index = int(tree.state_indices[row, state_column])
-            allowance = min(remaining_global / max(tasks_remaining, 1), reference_budget)
-            probability = _one_probability(runtimes[folds[key]], state_index, allowance)
+            runtime = runtimes[folds[key]]
+            allowance_cap = (
+                runtime["checkpoint"].reference_budget if fold_local_reference else reference_budget
+            )
+            allowance = min(remaining_global / tasks_remaining, allowance_cap)
+            probability = _one_probability(runtime, state_index, allowance)
             action = "V" if probability >= threshold and remaining_global >= hard_reserve else "S"
             before = remaining_global
             cost = 0
@@ -476,7 +506,9 @@ def _historical_myopic_rows(
                 )
                 covered += 1
             if covered != len(tree.task_keys):
-                raise AssertionError("Historical Myopic trace did not cover all 210 tasks")
+                raise AssertionError(
+                    f"Historical Myopic trace did not cover all {len(tree.task_keys)} tasks"
+                )
     return output
 
 
@@ -657,12 +689,19 @@ def _plot(output: Path, summary: list[dict[str, Any]]) -> None:
     plt.close(fig)
 
 
-def _report(output: Path, summary: list[dict[str, Any]], expected: list[dict[str, Any]]) -> Path:
+def _report(
+    output: Path,
+    summary: list[dict[str, Any]],
+    expected: list[dict[str, Any]],
+    *,
+    task_count: int,
+) -> Path:
     full = [row for row in summary if float(row["budget_fraction"]) == 1.0]
     lines = [
         "# DARC Full-Tree Budgeted Policy Optimization",
         "",
-        "> Five-fold task-level cross-validation on 210 Qwen3.8 Full-8 training tasks. "
+        f"> Five-fold task-level cross-validation on {task_count} Qwen3.8 Full-8 "
+        "training tasks. "
         "No validation, frozen-test, prospective, Student, or Teacher access.",
         "",
         "## Method",
@@ -690,7 +729,8 @@ def _report(output: Path, summary: list[dict[str, Any]], expected: list[dict[str
         lines.append(
             f"| {row['policy']} | {100 * float(row['accuracy_mean']):.2f}% "
             f"[{100 * float(row['accuracy_ci95_low']):.2f}, {100 * float(row['accuracy_ci95_high']):.2f}] | "
-            f"{float(row['correct_tasks_mean']):.1f}/210 | {float(row['teacher_tokens_mean']):,.0f} | "
+            f"{float(row['correct_tasks_mean']):.1f}/{task_count} | "
+            f"{float(row['teacher_tokens_mean']):,.0f} | "
             f"{float(row['cp1_calls_mean']):.1f}/{float(row['cp2_calls_mean']):.1f}/"
             f"{float(row['cp3_calls_mean']):.1f} | {float(row['helpful_calls_mean']):.1f}/"
             f"{float(row['harmful_calls_mean']):.1f}/{float(row['no_change_calls_mean']):.1f} | "
@@ -736,7 +776,7 @@ def _report(output: Path, summary: list[dict[str, Any]], expected: list[dict[str
         "- The historical Myopic baseline is composed from its saved OOF and "
         "held-out traces; its two ledgers sum to the same total budget but task "
         "ordering is not identical to the new single-ledger replay.",
-        "- Any final-fit checkpoint is trained on all 210 tasks and is explicitly "
+        f"- Any final-fit checkpoint is trained on all {task_count} tasks and is explicitly "
         "not independently evaluated.",
     ]
     path = output / "report" / "darc_fulltree_report.md"
@@ -844,9 +884,14 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
 
     encoded, cache_manifest = encode_or_load(
         [state.encoder_example for state in states],
-        split="darc_qwen38_fulltree_210",
+        split=str(
+            config["data"].get(
+                "embedding_cache_split",
+                f"darc_qwen38_fulltree_{len(tree.task_keys)}",
+            )
+        ),
         config=config["semantic_encoder"],
-        cache_dir=output / "embedding_cache",
+        cache_dir=Path(config["data"].get("embedding_cache_dir", output / "embedding_cache")),
     )
     seeds = [int(value) for value in config["reproducibility"]["seeds"]]
     device = str(config["semantic_encoder"]["device"])
@@ -882,7 +927,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
         manifest = {
             **integrity,
             "mode": "final-fit",
-            "label": "trained_on_all_210_not_independently_evaluated",
+            "label": str(config["final_fit"]["label"]),
             "seeds": seeds,
             "variants": variants,
             "embedding_cache": cache_manifest,
@@ -895,18 +940,49 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
     fractions = [float(value) for value in config["evaluation"]["budget_fractions"]]
     variants = [str(value) for value in config["crossval"]["variants"]]
     fold_count = int(config["reproducibility"]["folds"])
+    fold_local_reference = bool(config["crossval"].get("fold_local_reference_budget", False))
+    archived_run = config["crossval"].get("archived_checkpoint_run") if resume else None
+    if archived_run:
+        archive = Path(archived_run)
+        archive_manifest = json.loads((archive / "run_manifest.json").read_text(encoding="utf-8"))
+        with (archive / "tables/task_folds.csv").open(newline="", encoding="utf-8") as handle:
+            archived_folds = {row["task_key"]: int(row["fold"]) for row in csv.DictReader(handle)}
+        archived_cache = archive_manifest["embedding_cache"]
+        if (
+            archived_folds != folds
+            or archive_manifest["seeds"] != seeds
+            or not set(variants).issubset(archive_manifest["variants"])
+            or any(
+                archived_cache[key] != cache_manifest[key]
+                for key in ("encoder_signature", "feature_fingerprint")
+            )
+        ):
+            raise ValueError(f"Archived Full-Tree checkpoints do not match the current cohort or encoder: {archive}")
     checkpoints: dict[tuple[str, int, int], FullTreePolicyCheckpoint] = {}
     history_rows: list[dict[str, Any]] = []
     jobs = [(variant, seed, fold) for variant in variants for seed in seeds for fold in range(fold_count)]
     for variant, seed, fold in tqdm(jobs, desc="FullTree CV models", unit="model"):
         train_keys = {key for key in tree.task_keys if folds[key] != fold}
         train_tree = tree.subset(_rows_for_keys(tree, train_keys))
-        base = output / "checkpoints" / "crossval" / variant / f"seed_{seed}" / f"fold_{fold}"
+        relative = Path("checkpoints") / "crossval" / variant / f"seed_{seed}" / f"fold_{fold}"
+        base = output / relative
         final_path = base / "model.pt"
+        fold_reference = _reference_budget(train_tree) if fold_local_reference else reference_budget
         if final_path.exists():
             if not resume:
                 raise FileExistsError(f"{final_path} exists; use --resume")
             checkpoint = FullTreePolicyCheckpoint.load(final_path)
+        elif archived_run and not (base / "last.pt").exists():
+            archived_path = Path(archived_run) / relative / "model.pt"
+            checkpoint = FullTreePolicyCheckpoint.load(archived_path)
+            if (
+                (checkpoint.variant, checkpoint.seed, checkpoint.fold) != (variant, seed, fold)
+                or checkpoint.params != config["model"]
+                or checkpoint.reference_budget != fold_reference
+                or checkpoint.embedding_dim != encoded.task.shape[1]
+                or checkpoint.metadata_dim != encoded.metadata.shape[1]
+            ):
+                raise ValueError(f"Incompatible Full-Tree checkpoint: {archived_path}")
         else:
             checkpoint = train_fulltree_policy(
                 all_states=states,
@@ -916,7 +992,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
                 optimization=config["optimization"],
                 anchor=config["anchor"],
                 variant=variant,
-                reference_budget=reference_budget,
+                reference_budget=fold_reference,
                 seed=seed,
                 fold=fold,
                 device_name=device,
@@ -964,6 +1040,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
                     hard_reserve=hard_reserve,
                     reference_budget=reference_budget,
                     threshold=threshold,
+                    fold_local_reference=fold_local_reference,
                 )
                 deterministic_rows.extend(rows)
                 trace_rows.extend(traces)
@@ -991,14 +1068,16 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
                 )
             )
 
-    deterministic_rows.extend(
-        _historical_myopic_rows(
-            Path(config["data"]["historical_myopic_root"]),
-            tree=tree,
-            seeds=seeds,
-            fractions=fractions,
+    historical_myopic_root = config["data"].get("historical_myopic_root")
+    if historical_myopic_root:
+        deterministic_rows.extend(
+            _historical_myopic_rows(
+                Path(historical_myopic_root),
+                tree=tree,
+                seeds=seeds,
+                fractions=fractions,
+            )
         )
-    )
 
     summary = _aggregate(
         deterministic_rows,
@@ -1014,7 +1093,12 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
     _write_csv(output / "tables" / "cv_summary.csv", summary)
     _write_csv(output / "tables" / "stochastic_expected_summary.csv", expected_summary)
     _plot(output, summary)
-    report = _report(output, summary, expected_summary)
+    report = _report(
+        output,
+        summary,
+        expected_summary,
+        task_count=len(tree.task_keys),
+    )
     _write_json(
         output / "run_manifest.json",
         {
@@ -1024,6 +1108,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
             "variants": variants,
             "budget_fractions": fractions,
             "embedding_cache": cache_manifest,
+            **({"archived_checkpoint_run": archived_run} if archived_run else {}),
             "elapsed_seconds": time.time() - started,
             "report": str(report),
         },

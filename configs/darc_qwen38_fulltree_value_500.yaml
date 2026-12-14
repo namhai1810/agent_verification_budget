@@ -1,0 +1,7 @@
+protocol_config: configs/darc_qwen38_fulltree_500_qwen3_embedding.yaml
+policy_baseline_root: results/darc_qwen38_fulltree_500_qwen3_embedding
+accounting_csv: results/darc_qwen38_matched_500/tables/task_results.csv
+output_root: results/darc_qwen38_fulltree_value_500
+direct_solve_reference_tokens: 1917049
+# Fixed before evaluation; units are correctness per fold-local mean VVV Teacher tokens.
+cost_weight: 0.05

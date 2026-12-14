@@ -12,7 +12,7 @@ from agent_verify.analysis.darc_fulltree_experiment import run
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--config", type=Path, default=Path("configs/darc_qwen38_fulltree.yaml")
+        "--config", type=Path, default=Path("configs/darc_qwen38_fulltree_500_qwen3_no_anchor.yaml")
     )
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--dry-run", action="store_true")

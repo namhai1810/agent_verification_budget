@@ -130,6 +130,12 @@ test_*
 
 # Full-Tree implementation entrypoints and regression contracts.
 !configs/darc_qwen38_fulltree.yaml
+!configs/darc_qwen38_fulltree_500.yaml
+!configs/darc_qwen38_fulltree_500_qwen3_embedding.yaml
+!configs/darc_qwen38_fulltree_500_qwen3_no_anchor.yaml
+!configs/darc_qwen38_fulltree_500_unixcoder_no_anchor.yaml
+!configs/darc_qwen38_fulltree_value_500.yaml
+!scripts/run_darc_fulltree_value.py
 !scripts/run_darc_fulltree.py
 !scripts/run_darc_fulltree.sh
 !tests/test_darc_fulltree.py

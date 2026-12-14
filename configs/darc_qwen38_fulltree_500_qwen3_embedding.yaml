@@ -1,0 +1,88 @@
+schema_version: darc-qwen38-fulltree-config-v1
+
+data:
+  frozen_root: data/cbv_bench_v01_frozen_28102026
+  expected_tasks: 500
+  matched_task_manifest: results/darc_qwen38_matched_500/tables/task_manifest.csv
+  embedding_cache_split: darc_qwen38_fulltree_500_qwen3_embedding
+  full8_roots:
+    - results/darc_qwen38_vvv40_full8
+    - results/darc_qwen38_full20
+    - results/darc_qwen38_full40_gpu0
+    - results/darc_qwen38_full40_gpu2
+    - results/darc_qwen38_full30_prospective_gpu2
+    - results/darc_qwen38_full30_extra_gpu0
+    - results/darc_qwen38_full10_extra_gpu0
+    - results/darc_qwen38_full45_gpu0
+    - results/darc_qwen38_full45_gpu2
+    - results/darc_qwen38_full110_gpu0
+    - results/darc_qwen38_full121_gpu0
+
+output:
+  root: results/darc_qwen38_fulltree_500_qwen3_embedding
+
+reproducibility:
+  seeds: [20261031, 20261101, 20261117]
+  fold_seed: 20261122
+  folds: 5
+  deterministic_torch: true
+  bootstrap_repetitions: 5000
+
+semantic_encoder:
+  model_id: Qwen/Qwen3-Embedding-0.6B
+  revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  pooling: last_token
+  # Retain the baseline chunking policy for an encoder-only comparison.
+  max_length: 512
+  chunk_stride: 480
+  max_chunks_per_text: 5
+  batch_size: 32
+  device: auto
+  local_files_only: true
+  normalize: true
+
+model:
+  hidden_dim: 128
+  attention_heads: 4
+  dropout: 0.15
+  epochs: 60
+  task_batch_size: 32
+  learning_rate: 0.0005
+  weight_decay: 0.0001
+  gradient_clip_norm: 5.0
+
+optimization:
+  train_budget_fractions: [0.25, 0.50, 0.75, 1.0]
+  learn_lagrange: true
+  initial_lagrange: 0.05
+  dual_learning_rate: 0.10
+  max_lagrange: 20.0
+  entropy_weight: 0.002
+
+anchor:
+  cp_verify_probability: [0.08, 0.08, 0.85]
+  pretrain_epochs: 5
+  pretrain_weight: 1.0
+  kl_weight: 0.02
+
+crossval:
+  variants: [cp3_anchor, no_anchor]
+  fold_local_reference_budget: true
+
+evaluation:
+  # Include the cap equal to Direct Solve's 1,917,049 actual Teacher tokens.
+  budget_fractions: [0.0, 0.25, 0.2662243409761976, 0.50, 0.75, 1.0]
+  deterministic_threshold: 0.50
+  hard_call_token_reserve: 30000
+  frozen_test_access: forbidden
+  validation_access: forbidden
+  prospective_access: forbidden
+
+final_fit:
+  variant: cp3_anchor
+  label: trained_on_all_500_not_independently_evaluated
+
+monitoring:
+  tqdm: true
+  mininterval_seconds: 1.0
+  save_every_epoch: true

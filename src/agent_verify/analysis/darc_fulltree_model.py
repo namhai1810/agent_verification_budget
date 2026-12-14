@@ -19,7 +19,15 @@ def network_class() -> Any:
     nn = torch.nn
 
     class DARCFullTreePolicy(nn.Module):
-        def __init__(self, embedding_dim: int, metadata_dim: int, params: dict[str, Any]) -> None:
+        def __init__(
+            self,
+            embedding_dim: int,
+            metadata_dim: int,
+            params: dict[str, Any],
+            *,
+            output_dim: int = 1,
+            use_downstream_attention: bool = True,
+        ) -> None:
             super().__init__()
             hidden = int(params.get("hidden_dim", 128))
             dropout = float(params.get("dropout", 0.15))
@@ -38,11 +46,12 @@ def network_class() -> Any:
             self.downstream_projection = nn.Sequential(
                 nn.Linear(embedding_dim, hidden), nn.LayerNorm(hidden), nn.GELU()
             )
-            self.downstream_attention = nn.MultiheadAttention(
-                hidden,
-                int(params.get("attention_heads", 4)),
-                dropout=dropout,
-                batch_first=True,
+            self.downstream_attention = (
+                nn.MultiheadAttention(
+                    hidden, int(params.get("attention_heads", 4)), dropout=dropout, batch_first=True
+                )
+                if use_downstream_attention
+                else None
             )
             self.context_gate = nn.Linear(hidden * 2, hidden)
             self.context_norm = nn.LayerNorm(hidden)
@@ -65,7 +74,7 @@ def network_class() -> Any:
                 nn.Linear(hidden, hidden // 2),
                 nn.GELU(),
             )
-            self.policy_head = nn.Linear(hidden // 2, 1)
+            self.policy_head = nn.Linear(hidden // 2, output_dim)
 
         def forward(self, batch: dict[str, Any]) -> Any:
             projected = [
@@ -78,14 +87,18 @@ def network_class() -> Any:
             ]
             state = self.state_fusion(torch.cat((*projected, batch["metadata"]), dim=1))
             downstream = self.downstream_projection(batch["downstream"])
-            context, _ = self.downstream_attention(
-                state.unsqueeze(1),
-                downstream,
-                downstream,
-                key_padding_mask=~batch["downstream_mask"],
-                need_weights=False,
-            )
-            context = context.squeeze(1)
+            if self.downstream_attention is None:
+                mask = batch["downstream_mask"].unsqueeze(-1)
+                context = (downstream * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
+            else:
+                context, _ = self.downstream_attention(
+                    state.unsqueeze(1),
+                    downstream,
+                    downstream,
+                    key_padding_mask=~batch["downstream_mask"],
+                    need_weights=False,
+                )
+                context = context.squeeze(1)
             gate = torch.sigmoid(self.context_gate(torch.cat((state, context), dim=1)))
             semantic = self.trunk(self.context_norm(state + gate * context))
             actions = self.action_projection(self.action_embedding(batch["actions"]).flatten(1))

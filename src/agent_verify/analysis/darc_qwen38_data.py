@@ -100,6 +100,7 @@ def load_qwen38_full8_groups(
     frozen_root: Path,
     expected_tasks: int | None = None,
     catalog_splits: tuple[str, ...] = ("train", "validation", "test"),
+    task_keys: set[str] | None = None,
 ) -> tuple[dict[str, TaskTrajectories], dict[str, dict[str, Any]]]:
     """Load completed, mutually disjoint Qwen3.8 shared-prefix trees."""
 
@@ -116,6 +117,8 @@ def load_qwen38_full8_groups(
             if payload.get("status") != "completed":
                 continue
             task_key = str(payload.get("task_key", ""))
+            if task_keys is not None and task_key not in task_keys:
+                continue
             if task_key in groups:
                 raise ValueError(f"Qwen3.8 task appears in multiple roots: {task_key}")
             if task_key not in catalog:

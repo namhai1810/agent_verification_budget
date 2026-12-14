@@ -332,13 +332,16 @@ def _covered_tokens(spans: list[tuple[int, int]]) -> int:
 
 
 class FrozenSemanticEncoder:
-    """A frozen Hugging Face encoder with deterministic masked mean pooling."""
+    """A frozen Hugging Face encoder with configurable token pooling."""
 
     def __init__(self, config: dict[str, Any]) -> None:
         self.config = dict(config)
         self.model_id = str(config["model_id"])
         self.revision = str(config.get("revision", "main"))
         self.device_name = str(config.get("device", "auto"))
+        self.pooling = str(config.get("pooling", "mean"))
+        if self.pooling not in {"mean", "last_token"}:
+            raise ValueError(f"Unsupported semantic encoder pooling: {self.pooling}")
         self.tokenizer: Any = None
         self.model: Any = None
         self.device: Any = None
@@ -378,11 +381,13 @@ class FrozenSemanticEncoder:
             raise RuntimeError(
                 "DARC needs transformers. Install with: pip install -e '.[darc]'"
             ) from error
+        tokenizer_options = {"padding_side": "left"} if self.pooling == "last_token" else {}
         self.tokenizer = AutoTokenizer.from_pretrained(
             self.model_id,
             revision=self.revision,
             local_files_only=bool(self.config.get("local_files_only", False)),
             trust_remote_code=False,
+            **tokenizer_options,
         )
 
     def _token_ids(self, text: str) -> list[int]:
@@ -405,6 +410,11 @@ class FrozenSemanticEncoder:
             max_chunks=int(self.config.get("max_chunks_per_text", 4)),
         )
         chunks = [self.tokenizer.build_inputs_with_special_tokens(ids[start:stop]) for start, stop in spans]
+        if self.pooling == "last_token" and not chunks[0]:
+            eos = self.tokenizer.eos_token_id
+            if eos is None:
+                raise ValueError("Last-token pooling requires an EOS token for empty input")
+            chunks[0] = [eos]
         return chunks, len(ids), _covered_tokens(spans)
 
     def coverage(self, texts: list[str]) -> dict[str, float | int]:
@@ -433,6 +443,17 @@ class FrozenSemanticEncoder:
             ),
             "encoded_chunks": int(sum(chunks)),
         }
+
+    def _pool(self, hidden: Any, attention_mask: Any) -> Any:
+        if self.pooling == "last_token":
+            # Locate the last content token even when padding is on the right.
+            trailing_padding = attention_mask.flip((1,)).long().argmax(dim=1)
+            indices = hidden.shape[1] - 1 - trailing_padding
+            return hidden.gather(
+                1, indices[:, None, None].expand(-1, 1, hidden.shape[-1])
+            ).squeeze(1)
+        mask = attention_mask.unsqueeze(-1).to(hidden.dtype)
+        return (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
 
     def encode(self, texts: list[str], *, description: str) -> tuple[np.ndarray, dict[str, Any]]:
         self._load()
@@ -464,8 +485,7 @@ class FrozenSemanticEncoder:
             encoded = {name: value.to(self.device) for name, value in encoded.items()}
             with torch.inference_mode():
                 hidden = self.model(**encoded).last_hidden_state
-                mask = encoded["attention_mask"].unsqueeze(-1).to(hidden.dtype)
-                pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
+                pooled = self._pool(hidden, encoded["attention_mask"])
             chunk_outputs.append(pooled.float().cpu().numpy())
         chunk_matrix = np.vstack(chunk_outputs).astype(np.float32)
         output = np.zeros((len(texts), chunk_matrix.shape[1]), dtype=np.float32)
@@ -505,23 +525,25 @@ def encode_or_load(
     split: str,
     config: dict[str, Any],
     cache_dir: Path,
+    require_cache: bool = False,
 ) -> tuple[EncodedDARC, dict[str, Any]]:
     """Encode unique observable strings and persist an auditable split-local cache."""
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     fingerprint = feature_fingerprint(examples)
-    encoder_signature = _sha256_text(
-        _stable_json(
-            {
-                "model_id": config["model_id"],
-                "revision": config.get("revision", "main"),
-                "max_length": config.get("max_length", 512),
-                "chunk_stride": config.get("chunk_stride", 480),
-                "max_chunks_per_text": config.get("max_chunks_per_text", 4),
-                "normalize": config.get("normalize", True),
-            }
-        )
-    )[:16]
+    semantic = FrozenSemanticEncoder(config)
+    encoder_settings = {
+        "model_id": config["model_id"],
+        "revision": config.get("revision", "main"),
+        "max_length": config.get("max_length", 512),
+        "chunk_stride": config.get("chunk_stride", 480),
+        "max_chunks_per_text": config.get("max_chunks_per_text", 4),
+        "normalize": config.get("normalize", True),
+    }
+    # Keep the original signatures for existing mean-pooling caches.
+    if semantic.pooling != "mean":
+        encoder_settings["pooling"] = semantic.pooling
+    encoder_signature = _sha256_text(_stable_json(encoder_settings))[:16]
     stem = f"{split}_{fingerprint[:16]}_{encoder_signature}"
     array_path = cache_dir / f"{stem}.npz"
     manifest_path = cache_dir / f"{stem}.json"
@@ -550,6 +572,9 @@ def encode_or_load(
         manifest["cache_load_seconds"] = time.perf_counter() - load_started
         return encoded, manifest
 
+    if require_cache:
+        raise FileNotFoundError(f"Required DARC embedding cache is incomplete: {array_path}")
+
     started = time.perf_counter()
     unique_texts = sorted(
         {
@@ -564,7 +589,6 @@ def encode_or_load(
             )
         }
     )
-    semantic = FrozenSemanticEncoder(config)
     coverage = semantic_coverage(examples, semantic)
     matrix, encoding_stats = semantic.encode(
         unique_texts, description=f"DARC {split} frozen embeddings"
@@ -609,6 +633,7 @@ def encode_or_load(
         "encoder_signature": encoder_signature,
         "model_id": config["model_id"],
         "revision": config.get("revision", "main"),
+        "pooling": semantic.pooling,
         "examples": len(examples),
         "unique_texts": len(unique_texts),
         "embedding_dimension": dimension,
