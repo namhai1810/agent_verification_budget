@@ -173,6 +173,7 @@ test_*
 !scripts/run_darc_paper_baselines.sh
 !scripts/plot_qwen38_paper_report_figures.py
 !scripts/plot_darc_297_baseline_figures.py
+!scripts/plot_ecp_architecture.py
 !scripts/build_final_report_previews.py
 !tests/test_darc_paper_baselines.py
 
@@ -225,3 +226,24 @@ results/darc_qwen38_matched_500/figures/*
 results/final_report_241026/previews/*
 !results/final_report_241026/previews/*.jpg
 !results/final_report_241026/previews/manifest.json
+
+# Curated ECP v1/v2 reports and figures embedded by src/ecp_model.md and src/report_091226.md.
+!results/darc_qwen38_fulltree_ecp_500/
+results/darc_qwen38_fulltree_ecp_500/*
+!results/darc_qwen38_fulltree_ecp_500/figures/
+results/darc_qwen38_fulltree_ecp_500/figures/*
+!results/darc_qwen38_fulltree_ecp_500/figures/*.png
+!results/darc_qwen38_fulltree_ecp_500/figures/*.pdf
+!results/darc_qwen38_fulltree_ecp_500/report/
+results/darc_qwen38_fulltree_ecp_500/report/*
+!results/darc_qwen38_fulltree_ecp_500/report/ecp_comparison.md
+
+!results/darc_qwen38_fulltree_ecp_v2_500/
+results/darc_qwen38_fulltree_ecp_v2_500/*
+!results/darc_qwen38_fulltree_ecp_v2_500/figures/
+results/darc_qwen38_fulltree_ecp_v2_500/figures/*
+!results/darc_qwen38_fulltree_ecp_v2_500/figures/*.png
+!results/darc_qwen38_fulltree_ecp_v2_500/figures/*.pdf
+!results/darc_qwen38_fulltree_ecp_v2_500/report/
+results/darc_qwen38_fulltree_ecp_v2_500/report/*
+!results/darc_qwen38_fulltree_ecp_v2_500/report/ecp_comparison.md
