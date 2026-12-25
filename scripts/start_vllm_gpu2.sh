@@ -26,6 +26,16 @@ usage() {
   echo "Usage: bash scripts/start_vllm_gpu2.sh {start|start-child|start-teacher|status|stop|stop-child|stop-teacher|logs}"
 }
 
+api_is_ready() {
+  local port="$1"
+  local auth_args=()
+  if [[ -n "${VLLM_API_KEY:-}" ]]; then
+    auth_args+=(--header "Authorization: Bearer ${VLLM_API_KEY}")
+  fi
+  curl -fsS --max-time 2 "${auth_args[@]}" \
+    "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1
+}
+
 wait_for_api() {
   local name="$1"
   local port="$2"
@@ -33,7 +43,7 @@ wait_for_api() {
   local deadline=$((SECONDS + STARTUP_TIMEOUT_SECONDS))
   echo "Waiting for ${name} API on port ${port} (timeout ${STARTUP_TIMEOUT_SECONDS}s)..."
   while (( SECONDS < deadline )); do
-    if curl -fsS --max-time 2 "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1; then
+    if api_is_ready "$port"; then
       echo "${name}: API ready"
       return 0
     fi
@@ -162,7 +172,7 @@ show_server() {
   else
     echo "${name}: no tracked process"
   fi
-  if curl -fsS --max-time 2 "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1; then
+  if api_is_ready "$port"; then
     echo "${name}: API ready"
   else
     echo "${name}: API not ready"

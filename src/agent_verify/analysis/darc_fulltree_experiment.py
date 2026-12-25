@@ -7,6 +7,7 @@ import hashlib
 import json
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -833,7 +834,11 @@ def _smoke(encoded_size: int = 14) -> dict[str, Any]:
     }
 
 
-def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
+def run(
+    config_path: Path, *, mode: str, resume: bool = False,
+    trainer: Callable[..., FullTreePolicyCheckpoint] = train_fulltree_policy,
+    require_cache: bool = False,
+) -> Path:
     if mode not in {"dry-run", "smoke", "crossval", "final-fit"}:
         raise ValueError(mode)
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -892,6 +897,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
         ),
         config=config["semantic_encoder"],
         cache_dir=Path(config["data"].get("embedding_cache_dir", output / "embedding_cache")),
+        require_cache=require_cache,
     )
     seeds = [int(value) for value in config["reproducibility"]["seeds"]]
     device = str(config["semantic_encoder"]["device"])
@@ -906,7 +912,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
                     if not resume:
                         raise FileExistsError(f"{final_path} exists; use --resume")
                     continue
-                train_fulltree_policy(
+                trainer(
                     all_states=states,
                     encoded=encoded,
                     train_tree=tree,
@@ -957,7 +963,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
                 for key in ("encoder_signature", "feature_fingerprint")
             )
         ):
-            raise ValueError(f"Archived Full-Tree checkpoints do not match the current cohort or encoder: {archive}")
+            raise ValueError(f"Archived Full-Tree checkpoints do not match the cohort or encoder: {archive}")
     checkpoints: dict[tuple[str, int, int], FullTreePolicyCheckpoint] = {}
     history_rows: list[dict[str, Any]] = []
     jobs = [(variant, seed, fold) for variant in variants for seed in seeds for fold in range(fold_count)]
@@ -984,7 +990,7 @@ def run(config_path: Path, *, mode: str, resume: bool = False) -> Path:
             ):
                 raise ValueError(f"Incompatible Full-Tree checkpoint: {archived_path}")
         else:
-            checkpoint = train_fulltree_policy(
+            checkpoint = trainer(
                 all_states=states,
                 encoded=encoded,
                 train_tree=train_tree,

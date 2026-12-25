@@ -1,18 +1,16 @@
-# Báo cáo tổng hợp — Downstream-Aware Verification, Phase 1–CBV-Bench V2
+# Phần I — Từ Phase 1 đến audit Qwen3.8 trên 210 task
 
-**Ngày khởi tạo báo cáo:** 24/10/2026
+**Khởi tạo ngày 24/10/2026.** Bản lịch sử này theo dõi các thí nghiệm từ Phase 1 đến hết audit Qwen3.8 trên cohort 210 task.
 
-**Cập nhật gần nhất:** 28/10/2026
+**Dataset:** HumanEval, LiveCodeBench v6 và BigCodeBench.
 
-**Datasets:** HumanEval, LiveCodeBench v6 và BigCodeBench
+**Đọc tiếp:** [Phần II — 22/11/2026, mở rộng Qwen3.8 lên 297 task và benchmark các controller](final_report_221126.md).
 
-**Trạng thái hiện tại:** Phase 1–3 và các controller ML đã được phân tích; CBV-Bench V2 đã hoàn tất HumanEval L2, BigCodeBench L1/L2 và giữ LiveCodeBench L2 ở trạng thái partial đã audit 171/175.
-
-**Báo cáo cập nhật mới:** [Qwen3.8 Full-Tree 297-task và paper-adapted baselines](final_report_221126.md)
+**Đường đọc khi trình bày:** [CBV-Bench và mở rộng dữ liệu](#27-cbv-bench-full-scale-và-train-level-2-extension) → [DARC v0.5 và chẩn đoán chi phí](#30-darc-v05--conservative-budget-aware-offline-rl-sau-budget-state-fix) → [tương tác downstream trên 210 task](#34-qwen38-downstream-interaction-audit-trên-210-full-8-tasks) → [benchmark 297 task](final_report_221126.md).
 
 > Báo cáo này được tổng hợp trực tiếp từ các JSONL records và run-specific reports. Các lần lặp `R=3` chỉ được dùng để kiểm tra tính tái lập, không được tính như ba tập task độc lập.
 
-> **Light preview:** report chỉ render các figure tổng hợp quan trọng; các figure còn lại là link mở theo nhu cầu.
+> Preview giữ các dashboard, sơ đồ và hình chẩn đoán đã nhúng. Các hình so sánh bổ sung được đặt cạnh kết quả tương ứng.
 
 ![Dashboard kết quả](../results/final_report_241026/previews/01_final_results_dashboard_cfc764a186.jpg)
 
@@ -442,7 +440,7 @@ Controller không được xem risk/prediction của checkpoint tương lai trư
 
 ## 17. Quá trình training của ba model
 
-[Figure — Phase 2 model training diagnostics](../results/final_report_241026/previews/04_phase2_model_training_diagnostics_ce52b5b490.jpg)
+![Phase 2 model training diagnostics](../results/final_report_241026/previews/04_phase2_model_training_diagnostics_ce52b5b490.jpg)
 
 Ba model được chọn vì ba mục đích khác nhau:
 
@@ -644,7 +642,7 @@ Mục tiêu của Phase 3 là kiểm tra Downstream-Aware Verification trên m�
 
 > **Trạng thái cuối: COMPLETE.** Baseline đủ **100/100** và intervention pairs đủ **300/300**. Pair `LiveCodeBench/abc400_d`, CP3 từng thiếu vì output Teacher chạm context 4096; sau khi tăng context lên 8192 và resume đúng run ID, pair cuối đã hoàn thành. Các estimate CP1/CP2/CP3 dưới đây là task-complete.
 
-[Figure — LiveCodeBench 100-task dashboard](../results/final_report_241026/previews/08_livecodebench_100_dashboard_342f5a0693.jpg)
+![LiveCodeBench 100-task dashboard](../results/final_report_241026/previews/08_livecodebench_100_dashboard_342f5a0693.jpg)
 
 ### 22.1. Độ đầy đủ và recovery audit
 
@@ -1221,7 +1219,7 @@ chỉ dùng train trajectories; validation và frozen-test outcomes không đư�
 
 ### 27.1. Snapshot full-scale trước train extension (28/10/2026)
 
-[Figure — CBV-Bench coverage theo level](../results/final_report_241026/previews/15_dataset_level_coverage_d6c78e653a.jpg)
+![CBV-Bench coverage theo level](../results/final_report_241026/previews/15_dataset_level_coverage_d6c78e653a.jpg)
 
 *Hình 27.1 — Inventory của toàn bộ dữ liệu paired hiện có. Bốn cột `SSS/VSS/SVS/SSV` là Level 1; bốn cột `VVS/VSV/SVV/VVV` là các nhánh multi-verification bổ sung để một task đạt Level 2.*
 
@@ -2049,7 +2047,7 @@ tại không chứng minh rằng mọi head đã đạt cùng mức tối ưu h�
 | Always CP3 | 41.47% [34.56, 47.93] | 172 | 340,664 | 6 | 0 | 166 | 0/0/172 |
 | Never Verify | 38.71% [32.26, 45.16] | 0 | 0 | 0 | 0 | 0 | 0/0/0 |
 
-[Figure — DARC v0.3 validation accuracy-cost](../results/final_report_241026/previews/33_darc_v03_accuracy_cost_4d17a9d26c.jpg)
+![DARC v0.3 validation accuracy-cost](../results/final_report_241026/previews/33_darc_v03_accuracy_cost_4d17a9d26c.jpg)
 
 [Figure — DARC v0.3 decision efficiency](../results/final_report_241026/previews/34_darc_v03_decision_efficiency_e89de1f1ba.jpg)
 
@@ -2180,7 +2178,7 @@ Student/Teacher không được gọi lại và mọi outcome/cost đều đến
 
 ### 30.1. Model flow và thay đổi budget semantics
 
-[Figure — DARC v0.5 model and budget flow](../results/final_report_241026/previews/37_darc_v05_budget_semantics_flow_8c2674be1e.jpg)
+![DARC v0.5 model and budget flow](../results/final_report_241026/previews/37_darc_v05_budget_semantics_flow_8c2674be1e.jpg)
 
 *Hình 30.1 — DARC v0.5 chỉ encode state quan sát được. Per-task allowance đi vào
 budget-conditioned value model và dynamic token price; strict action gate dùng
@@ -2269,11 +2267,15 @@ Verify targets bị mask. Mọi validation replay đều có `max_budget_oversho
 
 ### 30.5. Accuracy–cost result
 
-![DARC v0.5 validation efficiency](../results/final_report_241026/previews/38_darc_v05_efficiency_summary_e366183f2e.jpg)
+![DARC v0.5 và C3 cùng accuracy trên 98 validation task với mức dùng Teacher tokens khác nhau](../results/final_report_241026/previews/darc_v05_vs_c3_matched_accuracy.jpg)
 
-*Hình 30.2 — Panel (a) là matched-budget validation frontier; panel (b) so actual
-Teacher tokens tại operating point đầy đủ. DARC được highlight vì đạt cùng 52.04%
-với C3 ở chi phí thấp hơn, không phải vì raw accuracy cao hơn.*
+*Hình 30.2. DARC v0.5 Myopic i0, C3 Continuation và C3 Myopic cùng đạt 52.04%
+ở full budget. DARC dùng ít hơn lần lượt 45.9% và 47.7% Teacher tokens.*
+
+![Hình gốc — validation frontier và so sánh chi phí](../results/final_report_241026/previews/38_darc_v05_efficiency_summary_e366183f2e.jpg)
+
+*Hình gốc của mục 30.5. Panel trái theo dõi accuracy–cost trên các mức budget,
+panel phải so sánh chi phí tại full budget.*
 
 | Policy | Accuracy (95% task bootstrap CI) | Actual tokens | Calls | Helpful / Harmful / No-change |
 |---|---:|---:|---:|---:|
@@ -3026,3 +3028,5 @@ Artifacts tái lập:
 - [Context summary](../results/qwen38_downstream_interaction_210/tables/cp1_context_summary.csv)
 - [Task-level SSV–VSV effects](../results/qwen38_downstream_interaction_210/tables/ssv_vsv_task_effects.csv)
 - Script: `scripts/analyze_qwen38_cp1_interaction.py`
+
+**Đọc tiếp Phần II.** Audit này đặt câu hỏi liệu controller có thể tận dụng các tương tác downstream khi phân bổ token hay không. [Bản 22/11/2026](final_report_221126.md) tiếp tục với bộ 297 task Full-8 và đánh giá DARC Full-Tree dưới cùng giao thức với các baseline.

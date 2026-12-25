@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import yaml
 
+from agent_verify.analysis.darc_data import FrozenSemanticEncoder
 from agent_verify.analysis.darc_fulltree_data import (
     PREFIX_INDEX,
     SEQUENCES,
@@ -118,6 +119,14 @@ def test_task_level_folds_are_disjoint_and_complete() -> None:
         assert_disjoint_folds(keys, {key: 0 for key in keys[:-1]}, 5)
 
 
+def test_last_token_pooling_ignores_padding() -> None:
+    torch = pytest.importorskip("torch")
+    encoder = FrozenSemanticEncoder({"model_id": "Qwen/Qwen3-Embedding-0.6B", "pooling": "last_token"})
+    hidden = torch.arange(12).reshape(2, 3, 2)
+    mask = torch.tensor([[0, 1, 1], [1, 1, 0]])
+    assert encoder._pool(hidden, mask).tolist() == [[4, 5], [8, 9]]
+
+
 def test_fulltree_config_locks_protocol_and_modes() -> None:
     config = yaml.safe_load(Path("configs/darc_qwen38_fulltree.yaml").read_text())
     assert config["data"]["expected_tasks"] == 210
@@ -129,6 +138,25 @@ def test_fulltree_config_locks_protocol_and_modes() -> None:
     runner = Path("scripts/run_darc_fulltree.sh").read_text()
     for mode in ("--dry-run", "--smoke", "--crossval", "--final-fit", "--resume"):
         assert mode in runner
+
+
+def test_fulltree_297_config_matches_paper_benchmark_without_historical_trace() -> None:
+    config = yaml.safe_load(
+        Path("configs/darc_qwen38_fulltree_297.yaml").read_text()
+    )
+    paper = yaml.safe_load(
+        Path("configs/darc_qwen38_paper_baselines.yaml").read_text()
+    )
+    assert config["data"]["expected_tasks"] == 297
+    assert config["data"]["full8_roots"] == paper["data"]["full8_roots"]
+    assert config["reproducibility"]["fold_seed"] == paper["reproducibility"][
+        "fold_seed"
+    ]
+    assert "historical_myopic_root" not in config["data"]
+    assert config["evaluation"]["frozen_test_access"] == "forbidden"
+    assert config["final_fit"]["label"] == (
+        "trained_on_all_297_not_independently_evaluated"
+    )
 
 
 def test_shadow_allowance_is_not_a_training_feasibility_mask() -> None:

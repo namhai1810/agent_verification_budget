@@ -1,0 +1,78 @@
+schema_version: darc-qwen38-paper-baselines-v1
+
+data:
+  frozen_root: data/cbv_bench_v01_frozen_28102026
+  expected_tasks: 500
+  matched_task_manifest: results/darc_qwen38_matched_500/tables/task_manifest.csv
+  embedding_cache_split: darc_qwen38_fulltree_500
+  embedding_cache_dir: results/darc_qwen38_fulltree_500/embedding_cache
+  full8_roots:
+    - results/darc_qwen38_vvv40_full8
+    - results/darc_qwen38_full20
+    - results/darc_qwen38_full40_gpu0
+    - results/darc_qwen38_full40_gpu2
+    - results/darc_qwen38_full30_prospective_gpu2
+    - results/darc_qwen38_full30_extra_gpu0
+    - results/darc_qwen38_full10_extra_gpu0
+    - results/darc_qwen38_full45_gpu0
+    - results/darc_qwen38_full45_gpu2
+    - results/darc_qwen38_full110_gpu0
+    - results/darc_qwen38_full121_gpu0
+  incompatible_historical_results:
+    darc_myopic_210: results/darc_qwen38_myopic_210
+    darc_fulltree_210: results/darc_qwen38_fulltree
+
+output:
+  root: results/darc_qwen38_paper_baselines_500
+
+reproducibility:
+  seeds: [20261031, 20261101, 20261117]
+  fold_seed: 20261122
+  folds: 5
+  bootstrap_repetitions: 5000
+
+semantic_encoder:
+  model_id: microsoft/unixcoder-base
+  revision: main
+  max_length: 512
+  chunk_stride: 480
+  max_chunks_per_text: 5
+  batch_size: 32
+  device: auto
+  local_files_only: true
+  normalize: true
+
+methods:
+  sevra_lr:
+    c_grid: [0.1, 1.0, 10.0]
+    class_weight_grid: [natural, balanced]
+  latentgate:
+    pca_dimensions: [32, 64, 128]
+    c_grid: [0.1, 1.0, 10.0]
+  evoroute_ts:
+    neighbors_grid: [8, 16, 32]
+    distance_temperature: 0.20
+  voi:
+    pca_dimensions: [32, 64]
+    c_grid: [0.1, 1.0]
+    risk_weight_grid: [0.5, 1.0, 2.0]
+    uncertainty_weight: 0.25
+    ablations: [cost_normalized, budget_penalized]
+
+calibration:
+  inner_validation_fraction: 0.20
+  threshold_grid: [-0.50, -0.25, -0.10, 0.0, 0.10, 0.20, 0.35, 0.50, 0.75]
+  # Training-only utility uses a stronger shadow price as the budget shrinks.
+  maximum_token_penalty: 0.35
+
+evaluation:
+  # Include the cap equal to Direct Solve's 1,917,049 actual Teacher tokens.
+  budget_fractions: [0.0, 0.25, 0.2662243409761976, 0.50, 0.75, 1.0]
+  hard_call_token_reserve: 30000
+  frozen_test_access: forbidden
+  validation_access: forbidden
+  prospective_access: forbidden
+
+monitoring:
+  tqdm: true
+  mininterval_seconds: 1.0

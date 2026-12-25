@@ -1,0 +1,52 @@
+schema_version: qwen38-direct-solve-v1
+
+data:
+  frozen_root: data/cbv_bench_v01_frozen_28102026
+  outcome_table: results/darc_v052_synergy_audit/tables/task_outcome_patterns.csv
+  split: train
+  completed_run_dirs:
+    - results/darc_qwen38_full20
+    - results/darc_qwen38_full40_gpu0
+    - results/darc_qwen38_full40_gpu2
+    - results/darc_qwen38_vvv40_full8
+    - results/darc_qwen38_full30_prospective_gpu2
+    - results/darc_qwen38_full30_extra_gpu0
+    - results/darc_qwen38_full10_extra_gpu0
+    - results/darc_qwen38_full45_gpu0
+    - results/darc_qwen38_full45_gpu2
+    - results/darc_qwen38_full110_gpu0
+  extension_manifest: results/darc_qwen38_full121_gpu0/selection/selected_tasks.json
+
+selection:
+  seed: 62
+  total_tasks: 503
+
+runtime:
+  cbv_config: configs/cbv_bench_v2.yaml
+  output_root: results/darc_qwen38_direct_solve_503_gpu2
+  run_id: darc_qwen38_direct_solve_503_gpu2
+  evaluator_timeout_seconds: 30
+  evaluator_memory_mb: 4096
+  evaluator_max_processes: 1
+  progress: true
+
+teacher:
+  model_id: Qwen/Qwen3.8-27B
+  base_url: http://127.0.0.1:8017/v1
+  prompt_version: problem-only-direct-solve-thinking-budget-v1
+  system_prompt_path: prompts/darc_problem_only_direct_solve.txt
+  inference_seed: 20261118
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  max_output_tokens: 7000
+  timeout_seconds: 900
+  thinking_enabled: true
+  reasoning_parser: qwen3
+  thinking_token_budget: 3500
+  include_reasoning: true
+  response_format: none
+  retries: 0
+
+smoke:
+  total_tasks: 2

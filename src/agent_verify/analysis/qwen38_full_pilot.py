@@ -45,9 +45,13 @@ from agent_verify.analysis.qwen38_vvv_pilot import (
 )
 from agent_verify.budget import BudgetManager
 from agent_verify.cbv_bench.cache import sha256_json
+from agent_verify.cbv_bench.datasets import BenchmarkSelection
 from agent_verify.cbv_bench.sequences import LEVEL2_SEQUENCES, required_prefixes
 from agent_verify.cbv_bench.tree import PrivacyGuard, deterministic_seed
 from agent_verify.config import BudgetConfig, StrictModel
+from agent_verify.evaluation.bigcodebench_runner import BigCodeBenchRunner
+from agent_verify.evaluation.humaneval_runner import HumanEvalRunner
+from agent_verify.evaluation.livecodebench_runner import LiveCodeBenchRunner
 from agent_verify.llm import LLMClient
 from agent_verify.logging import JsonlStore, content_id, hash_file
 from agent_verify.schemas import (
@@ -78,6 +82,7 @@ class DataConfig(StrictModel):
     outcome_table: Path
     excluded_experiment_manifest: Path | None = None
     additional_excluded_experiment_manifests: list[Path] = Field(default_factory=list)
+    allow_overlapping_exclusion_manifests: bool = False
     # Optional exact task population and compatible VVV cache.  This mode is
     # used to complete the original VVV40 cohort without selecting new tasks or
     # repeating its three already-collected Teacher edges.
@@ -359,7 +364,7 @@ def prepare_selection(config: FullPilotConfig, root: Path) -> tuple[list[dict[st
             if not task_keys:
                 raise ValueError(f"Exclusion manifest contains no tasks: {excluded_path}")
             overlap = excluded & task_keys
-            if overlap:
+            if overlap and not config.data.allow_overlapping_exclusion_manifests:
                 raise ValueError(
                     f"Exclusion manifests overlap on {len(overlap)} tasks: {excluded_path}"
                 )
@@ -1348,6 +1353,37 @@ def dry_run(config: FullPilotConfig, root: Path) -> dict[str, Any]:
     return payload
 
 
+def _preflight_evaluators(
+    config: FullPilotConfig,
+    root: Path,
+    selections: dict[str, BenchmarkSelection],
+    evaluations: JsonlStore,
+) -> dict[str, BigCodeBenchRunner | HumanEvalRunner | LiveCodeBenchRunner]:
+    evaluators = {
+        dataset: _evaluator(dataset, selection, config, evaluations, root)
+        for dataset, selection in selections.items()
+    }
+    for dataset, evaluator in evaluators.items():
+        evaluator.check_sandbox()
+        if hasattr(evaluator, "check_official_evaluator"):
+            evaluator.check_official_evaluator()
+        if hasattr(evaluator, "check_dependencies"):
+            evaluator.check_dependencies(selections[dataset].public_tasks)
+    return evaluators
+
+
+def check_evaluators(config: FullPilotConfig, root: Path) -> dict[str, Any]:
+    """Validate cached tasks and evaluators before reserving a GPU."""
+    selected, _ = prepare_selection(config, root)
+    groups = _load_groups(config, root)
+    if missing := {row["task_key"] for row in selected} - groups.keys():
+        raise ValueError(f"Selected tasks missing compatible cached data: {sorted(missing)[:5]}")
+    selections = _load_benchmark_selections(config, root, selected)
+    output = _resolve(root, config.runtime.output_root)
+    _preflight_evaluators(config, root, selections, JsonlStore(output / "evaluations.jsonl"))
+    return {"tasks": len(selected), "evaluators_ready": sorted(selections)}
+
+
 def run(
     config: FullPilotConfig,
     root: Path,
@@ -1398,16 +1434,7 @@ def run(
         "and dependencies...",
         flush=True,
     )
-    evaluators = {
-        dataset: _evaluator(dataset, selection, config, evaluations, root)
-        for dataset, selection in benchmark_selections.items()
-    }
-    for dataset, evaluator in evaluators.items():
-        evaluator.check_sandbox()
-        if hasattr(evaluator, "check_official_evaluator"):
-            evaluator.check_official_evaluator()
-        if hasattr(evaluator, "check_dependencies"):
-            evaluator.check_dependencies(benchmark_selections[dataset].public_tasks)
+    evaluators = _preflight_evaluators(config, root, benchmark_selections, evaluations)
     print(
         f"[preflight] Completed in {time.perf_counter() - preflight_started:.1f}s; "
         "starting task progress.",

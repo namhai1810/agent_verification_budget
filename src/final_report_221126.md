@@ -1,17 +1,18 @@
-# Research Update — Qwen3.8 Full-Tree Data and Verification Baselines
+# Phần II — Qwen3.8 Full-Tree và benchmark controller
 
 **Ngày báo cáo:** 22/11/2026
 
-**Phạm vi:** 297 Qwen3.8 Full-8 training tasks và paper-adapted verification baselines.
+**Phạm vi:** Benchmark 297 task và so sánh mở rộng DARC với Direct Solve trên 403 task.
 
-**Báo cáo lịch sử:** [Phase 1–CBV-Bench V2 và các thế hệ DARC trước](final_report_241026.md)
+**Đọc từ Phần I:** [Báo cáo khởi tạo ngày 24/10/2026](final_report_241026.md) kết thúc ở audit tương tác CP1 trên 210 task. Phần II tiếp tục với dữ liệu mở rộng và benchmark 297 task.
 
-> Đây là report update nhẹ. Chỉ bốn figure JPG tổng hợp được render; các artifacts chi tiết được giữ dưới dạng link để Markdown preview nhanh hơn.
+**Kiến trúc, dữ liệu đầu vào và thuật toán:** [DARC Full-Tree với CP3 anchor](main_model.md).
+
+> Bốn hình mới bổ sung cho dashboard và các hình so sánh gốc. Hai hình so sánh mới tập trung vào các baseline học được. Các hình gốc vẫn hiển thị trong mục tương ứng.
 
 ## 1. Qwen3.8 Full-8 data inventory — 297 training tasks
 
-Phần này thay thế thống kê `210` task ở Section 34 khi mô tả **quy mô dữ liệu
-Qwen3.8 hiện có**. Dataset mới gồm `297` task hợp lệ, mỗi task có đủ tám
+Sau khi mở rộng từ cohort 210 task, bộ Qwen3.8 hiện có `297` task hợp lệ, mỗi task có đủ tám
 branch-consistent trajectories `SSS, VSS, SVS, SSV, VVS, VSV, SVV, VVV`:
 
 | Dataset | Tasks | Full trajectories | Pre-action states |
@@ -25,6 +26,13 @@ branch-consistent trajectories `SSS, VSS, SVS, SSV, VVS, VSV, SVV, VVV`:
 `1 + 2 + 4 = 7` decision states, còn `2,376 = 297 × 8` là terminal trajectories.
 Toàn bộ cohort thuộc training pool; validation, frozen test và prospective tasks
 không được đưa vào benchmark này.
+
+![Phân bố 297 task theo benchmark và số Verify tối thiểu để giải được](../results/darc_qwen38_fulltree_297/figures/report_jpg/08_full8_dataset_inventory.jpg)
+
+*Hình II.1. Phân bố task theo benchmark và số Verify tối thiểu trong các nhánh
+thành công quan sát được. 114 task sai ở SSS có ít nhất một nhánh Verify thành công.*
+
+![Dashboard dữ liệu chi tiết, oracle theo Teacher và hiệu ứng theo checkpoint](../results/darc_qwen38_paper_baselines/figures/qwen38_297_dataset_overview.jpg)
 
 ### 1.1. Coverage và observed oracle ceiling
 
@@ -77,6 +85,29 @@ Context-matched local effects cũng cho thấy CP3 an toàn nhất:
 
 Mỗi checkpoint được so bằng paired branch outcomes trong cùng prefix/suffix
 context. Các phép so trong cùng task không được coi là independent samples.
+File [task inventory và fold assignment](../results/darc_qwen38_fulltree_297/tables/task_folds.csv)
+lưu task ID, benchmark, cohort, nguồn checkpoint và fold. Danh sách chín nguồn
+Full-8 nằm trong [cấu hình benchmark](../configs/darc_qwen38_fulltree_297.yaml).
+
+### 1.3. Dataset Full-8 cho phép đo gì?
+
+![Cây Full-8 và hiệu ứng của Verify tại CP1 theo hành động ở CP2 và CP3](../results/darc_qwen38_fulltree_297/figures/report_jpg/07_full8_counterfactual_coverage.jpg)
+
+*Hình II.2. Trái là bảy trạng thái ra quyết định và tám kết quả cuối trên mỗi task.
+Phải là hiệu ứng của việc đổi CP1 từ Skip sang Verify khi giữ nguyên hành động
+CP2/CP3. Mỗi hàng dùng cùng 297 task. H và D là số trường hợp Helpful và Harmful.*
+
+Thiết kế Level 1 đo được hiệu ứng một lần Verify so với `SSS`. Full-8 còn cho
+phép so cùng một hành động dưới **bốn tổ hợp quyết định downstream** và đo chi
+phí Teacher của từng đường đi. Trên cohort 297 task, Verify tại CP1 có net gain
+**+16.16 pp** khi CP2/CP3 đều Skip, **0.00 pp** khi chỉ CP3 Verify và **−2.69 pp**
+khi cả CP2 lẫn CP3 Verify. Hiệu ứng CP1 thay đổi giữa các tổ hợp ở **103/297
+task**, trong đó **11 task** có cả trường hợp Helpful lẫn Harmful.
+
+Đóng góp của dữ liệu là lưu các nhánh chung prefix, outcome cuối và token cost
+để có thể đo tương tác và replay policy với nhiều hành động Verify trên cùng task.
+Đây cũng là dữ liệu đầu vào của mục tiêu Full-Tree, vốn tính kỳ vọng trên cả tám
+đường đi. Các tỷ lệ trên mô tả cohort thu thập có phân tầng.
 
 ---
 
@@ -84,11 +115,11 @@ context. Các phép so trong cùng task không được coi là independent samp
 
 ### 2.1. Protocol so sánh
 
-Benchmark dùng đúng cùng `297` task, `5` task-disjoint outer folds và `3` seeds.
-Scaling, model fitting, calibration và threshold selection chỉ dùng outer-training
-tasks; accuracy bên dưới là out-of-fold. Tất cả controller dùng cùng task order,
-strict global token ledger và cached branch replay. Không có Student/Teacher
-inference mới, validation/frozen-test tuning hoặc future-outcome feature.
+Benchmark dùng cùng `297` task, `5` task-disjoint outer folds và `3` seeds.
+Các bước fitting, scaling và tuning của baseline sử dụng outer-training tasks.
+DARC dùng ngưỡng `0.50` cố định và huấn luyện số epoch theo config. Các điểm bên
+dưới là out-of-fold (OOF), theo thứ tự task nhất quán cho mỗi seed, với global
+token ledger và cached branch replay.
 
 Các paper-adapted baselines gồm SeVRA-style recoverability LR, LatentGate-style
 semantic probe, EvoRoute-style experience Thompson sampling và hai VOI
@@ -109,7 +140,12 @@ khẳng định tái tạo toàn bộ kiến trúc hoặc protocol của công t
 
 ### 2.2. Accuracy tại full budget
 
-![Full-budget accuracy with task-bootstrap confidence intervals](../results/darc_qwen38_fulltree_297/figures/report_jpg/01_accuracy_full_budget.jpg)
+![DARC và năm baseline học được theo accuracy và chi phí Teacher ở full budget](../results/darc_qwen38_fulltree_297/figures/report_jpg/05_darc_vs_learned_full_budget.jpg)
+
+*Hình II.3. DARC Full-Tree với CP3 anchor so với năm paper-adapted learned
+baselines tại cùng mức budget danh nghĩa. Bên trái là accuracy và 95% task-bootstrap
+CI, bên phải là số Teacher tokens thực tế. DARC đạt 63.52% và dùng 59.7% ít token
+hơn LatentGate. Bảng dưới bổ sung fixed controls và biến thể no-anchor.*
 
 | Policy | Accuracy | 95% task-bootstrap CI | Tokens | Calls |
 |---|---:|---:|---:|---:|
@@ -126,25 +162,36 @@ DARC CP3-anchor là **learned controller có accuracy cao nhất**: hơn LatentG
 rộng và chồng lấn, nên đây là measured OOF lead chứ chưa phải bằng chứng thống kê
 rằng DARC chắc chắn vượt mọi learned baseline.
 
+![Full-budget accuracy with task-bootstrap confidence intervals and fixed controls](../results/darc_qwen38_fulltree_297/figures/report_jpg/01_accuracy_full_budget.jpg)
+
 ### 2.3. Accuracy–token frontier
 
-![Accuracy-token frontier](../results/darc_qwen38_fulltree_297/figures/report_jpg/02_accuracy_token_frontier.jpg)
+![Chênh lệch accuracy và token của DARC so với baseline học được mạnh nhất theo budget](../results/darc_qwen38_fulltree_297/figures/report_jpg/06_darc_matched_budget_deltas.jpg)
 
-| Budget | Best prior learned | DARC Full-Tree | Best fixed reference |
+*Hình II.4. Mỗi hàng chọn paper-adapted baseline có mean accuracy cao nhất tại
+mức budget đó. Khi đồng accuracy, ưu tiên baseline dùng ít Teacher tokens hơn.
+Ở 50% budget, DARC tăng 5.95 pp và giảm 20.9% token. Ở 25% budget, DARC tăng
+4.38 pp và dùng thêm 8.0% token. Đây là các chênh lệch quan sát trên OOF.*
+
+| Budget | Best prior learned | DARC Full-Tree · CP3 anchor | Best fixed reference |
 |---:|---:|---:|---:|
 | 0% | 34.34% / 0 | 34.34% / 0 | `SSS`: 34.34% / 0 |
-| 25% | 49.38% / 0.969M | **54.10% / 1.044M** | CP3: 54.21% / 1.048M |
+| 25% | 49.38% / 0.969M | **53.76% / 1.047M** | CP3: 54.21% / 1.048M |
 | 50% | 57.58% / 2.040M | **63.52% / 1.614M** | CP3: 63.30% / 1.546M |
 | 75% | 61.28% / 3.101M | **63.52% / 1.617M** | `SVV`: 63.97% / 2.865M |
 | 100% | 61.95% / 4.012M | **63.52% / 1.617M** | `SVV`: 63.97% / 2.865M |
 
-DARC đạt vùng bão hòa ngay gần `1.6M` tokens. Từ 50% lên 100% budget, accuracy
+Tại 25% budget, biến thể no-anchor đạt `54.10% / 1.044M`. Bảng trên theo dõi
+một biến thể DARC duy nhất qua các mức budget. CP3 anchor đạt vùng bão hòa
+gần `1.6M` tokens. Từ 50% lên 100% budget, accuracy
 không tăng thêm; trong khi learned baselines cũ cần khoảng `3.9–4.0M` tokens mới
 đạt `61–62%`. Đây là lợi thế accuracy–cost rõ nhất của mô hình.
 
+![Accuracy–token frontier with learned and fixed policies](../results/darc_qwen38_fulltree_297/figures/report_jpg/02_accuracy_token_frontier.jpg)
+
 ### 2.4. Verification cost và token efficiency
 
-![Full-budget token cost and token efficiency](../results/darc_qwen38_fulltree_297/figures/report_jpg/03_cost_efficiency.jpg)
+![Chi phí và hiệu suất token, gồm fixed controls](../results/darc_qwen38_fulltree_297/figures/report_jpg/03_cost_efficiency.jpg)
 
 Tại full budget, DARC vừa chính xác hơn vừa dùng ít tokens hơn mọi prior learned
 controller được so sánh:
@@ -159,7 +206,7 @@ Fixed CP3 vẫn nhỉnh hơn ở `18.7 pp/1M`, còn `SVV` đạt `10.3 pp/1M`.
 
 ### 2.5. Chất lượng các Teacher interventions
 
-![Helpful harmful and no-change verification calls](../results/darc_qwen38_fulltree_297/figures/report_jpg/04_intervention_quality.jpg)
+![Helpful, Harmful và No-change, gồm fixed controls](../results/darc_qwen38_fulltree_297/figures/report_jpg/04_intervention_quality.jpg)
 
 | Policy | Helpful | Harmful | No-change | Total calls |
 |---|---:|---:|---:|---:|
@@ -195,8 +242,35 @@ không tạo thay đổi hoặc gây hại.
 - [Budget summary CSV](../results/darc_qwen38_paper_baselines/tables/budget_summary.csv)
 - [DARC Full-Tree 297 report](../results/darc_qwen38_fulltree_297/report/darc_fulltree_report.md)
 - [DARC Full-Tree 297 CV summary](../results/darc_qwen38_fulltree_297/tables/cv_summary.csv)
-- [Figure 1 — accuracy](../results/darc_qwen38_fulltree_297/figures/report_jpg/01_accuracy_full_budget.jpg)
-- [Figure 2 — frontier](../results/darc_qwen38_fulltree_297/figures/report_jpg/02_accuracy_token_frontier.jpg)
-- [Figure 3 — cost efficiency](../results/darc_qwen38_fulltree_297/figures/report_jpg/03_cost_efficiency.jpg)
-- [Figure 4 — intervention quality](../results/darc_qwen38_fulltree_297/figures/report_jpg/04_intervention_quality.jpg)
-- Figure generator: `scripts/plot_darc_297_baseline_figures.py`
+- [Full-8 integrity audit](../results/darc_qwen38_fulltree_297/integrity.json)
+- [Dashboard dữ liệu chi tiết và oracle theo Teacher](../results/darc_qwen38_paper_baselines/figures/qwen38_297_dataset_overview.jpg)
+- [Accuracy với fixed controls](../results/darc_qwen38_fulltree_297/figures/report_jpg/01_accuracy_full_budget.jpg)
+- [Accuracy–token frontier với fixed controls](../results/darc_qwen38_fulltree_297/figures/report_jpg/02_accuracy_token_frontier.jpg)
+- [Script tạo JPG](../scripts/plot_darc_297_baseline_figures.py) chạy với `--presentation` để tái tạo các hình mới trong hai báo cáo.
+
+## 3. Direct Solve và DARC trên 403 task
+
+Cohort mở rộng gồm 75 HumanEval, 72 LiveCodeBench và 256 BigCodeBench. DARC dùng 5-fold OOF theo task với CP3 anchor, báo cáo trung bình 3 seed. DARC và SSV ở mốc matched cap dùng cùng trần 1,545,462 Teacher tokens, bằng lượng Teacher thực dùng của Direct Solve. Các cột token ghi mức thực dùng và đã tính reasoning trong Teacher output. Total cộng thêm Student trên đường đi đã chọn.
+
+| Policy | Correct / 403 | Accuracy | Student tokens | Teacher tokens | Total tokens | Tokens per correct |
+|---|---:|---:|---:|---:|---:|---:|
+| SSS | 156 | 38.71% | 1,044,791 | 0 | 1,044,791 | 6,697 |
+| Direct Solve | 240 | 59.55% | 0 | 1,545,462 | 1,545,462 | 6,439 |
+| SSV | 251 | 62.28% | 1,044,791 | 2,081,219 | 3,126,010 | 12,454 |
+| SVV | 253 | 62.78% | 1,204,438 | 3,880,889 | 5,085,327 | 20,100 |
+| VVV | 248 | 61.54% | 1,394,834 | 5,783,222 | 7,178,056 | 28,944 |
+| DARC Full-Tree (matched cap) | 223.33 | 55.42% | 1,055,045 | 1,519,172 | 2,574,217 | 11,526 |
+| DARC Full-Tree (50% cap) | 240.67 | 59.72% | 1,059,293 | 1,951,290 | 3,010,582 | 12,509 |
+| DARC Full-Tree (full cap) | 240.67 | 59.72% | 1,059,777 | 1,955,503 | 3,015,280 | 12,529 |
+| SSV (matched cap) | 225.67 | 56.00% | 1,044,791 | 1,517,952 | 2,562,743 | 11,356 |
+| Full-8 offline oracle | 289 | 71.71% | 1,112,489 | 753,074 | 1,865,563 | 6,455 |
+
+Ở matched cap, chênh lệch của DARC so với Direct Solve là -4.14 điểm phần trăm và +66.6% tổng tokens. Ở full cap, chênh lệch của DARC so với SSV là -2.56 điểm phần trăm và -3.5% tổng tokens.
+
+Ở cùng trần với SSV, DARC chênh -0.58 điểm phần trăm (CI 95% [-1.65, +0.50]). Đánh giá dùng OOF nội bộ trên 403 task. Tổng tokens chưa gồm chi phí encoder/controller.
+
+**Full-8 Oracle** giải được **289/403 task (71.71%)** bằng cách dùng kết quả benchmark để chọn nhánh đúng rẻ nhất theo Teacher tokens. Trong đó 133 task được cứu so với SSS. Oracle là cận trên quan sát được của tám nhánh workflow. Direct Solve được đánh giá riêng.
+
+![So sánh accuracy và chi phí token trên 403 task](../results/darc_qwen38_direct_solve_503_gpu2/report/matched_403_accuracy_total_tokens.jpg)
+
+[Bảng đầy đủ và khoảng tin cậy paired](../results/darc_qwen38_direct_solve_503_gpu2/report/qwen38_matched_403_token_accounting.md)

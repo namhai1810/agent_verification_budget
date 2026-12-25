@@ -425,6 +425,8 @@ def run_public_feedback(
         payload.update(public_projection or {})
         payload["official_repo"] = str(official_repo)
         payload["per_test_timeout"] = min(6, config.runtime.public_timeout_seconds)
+    elif dataset == "bigcodebench" and public_projection:
+        payload.update(public_projection)
     worker = root / "src/agent_verify/evaluation/execution_repair_worker.py"
     # Matplotlib and similar libraries legitimately need a cache directory.
     # Landlock still denies writes everywhere except this disposable scratch root.
@@ -441,30 +443,40 @@ def run_public_feedback(
             json.dump(payload, handle, ensure_ascii=False)
             payload_path = Path(handle.name)
         try:
-            completed = subprocess.run(
-                [sys.executable, "-I", str(worker), str(payload_path)],
-                capture_output=True,
-                text=True,
-                timeout=config.runtime.public_timeout_seconds + 8,
-                check=False,
-                preexec_fn=lambda: _set_public_limits(
-                    config.runtime.public_memory_mb,
-                    config.runtime.public_timeout_seconds + 2,
-                    config.runtime.public_max_processes,
-                ),
-                env={
-                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                    "HOME": str(scratch),
-                    "TMPDIR": str(scratch),
-                    "TMP": str(scratch),
-                    "TEMP": str(scratch),
-                    "MPLCONFIGDIR": str(scratch),
-                    "XDG_CACHE_HOME": str(scratch),
-                    "PYTHONDONTWRITEBYTECODE": "1",
-                    "PYTHONHASHSEED": "0",
-                    "OMP_NUM_THREADS": "1",
-                },
-            )
+            try:
+                completed = subprocess.run(
+                    [sys.executable, "-I", str(worker), str(payload_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=config.runtime.public_timeout_seconds + 8,
+                    check=False,
+                    preexec_fn=lambda: _set_public_limits(
+                        config.runtime.public_memory_mb,
+                        config.runtime.public_timeout_seconds + 2,
+                        config.runtime.public_max_processes,
+                    ),
+                    env={
+                        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                        "HOME": str(scratch),
+                        "TMPDIR": str(scratch),
+                        "TMP": str(scratch),
+                        "TEMP": str(scratch),
+                        "MPLCONFIGDIR": str(scratch),
+                        "XDG_CACHE_HOME": str(scratch),
+                        "PYTHONDONTWRITEBYTECODE": "1",
+                        "PYTHONHASHSEED": "0",
+                        "OMP_NUM_THREADS": "1",
+                    },
+                )
+            except subprocess.TimeoutExpired:
+                return {
+                    "available": True,
+                    "passed": False,
+                    "status": "TIMEOUT",
+                    "feedback": "Public execution worker timed out.",
+                    "test_count": 0,
+                    "latency_seconds": float(config.runtime.public_timeout_seconds + 8),
+                }
             lines = [line for line in completed.stdout.splitlines() if line.strip()]
             if completed.returncode != 0 or not lines:
                 return {

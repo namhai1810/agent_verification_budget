@@ -1,0 +1,66 @@
+schema_version: darc-qwen38-full-v2
+
+data:
+  frozen_root: data/cbv_bench_v01_frozen_28102026
+  extension_root: results/cbv_train_l2_extension_12112026
+  extension_selection_manifest: results/cbv_train_l2_extension_12112026/selection/bigcodebench_train_l2_extension.json
+  outcome_table: results/darc_v052_synergy_audit/tables/task_outcome_patterns.csv
+  # Exclude all prior 210 tasks plus the newly locked GPU0 Full45 cohort.
+  excluded_experiment_manifest: results/darc_qwen38_vvv40/selection/selected_tasks.json
+  additional_excluded_experiment_manifests:
+    - results/darc_qwen38_full20/selection/selected_tasks.json
+    - results/darc_qwen38_full40_gpu0/selection/selected_tasks.json
+    - results/darc_qwen38_full40_gpu2/selection/selected_tasks.json
+    - results/darc_qwen38_full30_prospective_gpu2/selection/selected_tasks.json
+    - results/darc_qwen38_full30_extra_gpu0/selection/selected_tasks.json
+    - results/darc_qwen38_full10_extra_gpu0/selection/selected_tasks.json
+    - results/darc_qwen38_full45_gpu0/selection/selected_tasks.json
+  split: train
+
+selection:
+  # Seed 53 is the first deterministic candidate after applying all exclusions
+  # whose public BigCodeBench dependencies exist in the frozen environment.
+  seed: 53
+  old_oracle_unsolvable: 22
+  single_verify_rescued: 0
+  sss_correct: 23
+  multi_verify_required: 0
+
+runtime:
+  output_root: results/darc_qwen38_full45_gpu2
+  run_id: darc_qwen38_full45_gpu2
+  progress: true
+  student_base_url: http://127.0.0.1:8011/v1
+  teacher_base_url: http://127.0.0.1:8014/v1
+  api_key_env: VLLM_API_KEY
+  timeout_seconds: 900
+  evaluator_timeout_seconds: 30
+  evaluator_memory_mb: 4096
+  evaluator_max_processes: 1
+  dataset_configs:
+    humaneval: configs/cbv_bench_v2.yaml
+    livecodebench: configs/cbv_bench_livecodebench_v2.yaml
+    bigcodebench: configs/cbv_bench_bigcodebench_v2.yaml
+
+student:
+  model_id: Qwen/Qwen2.5-Coder-7B-Instruct-AWQ
+
+teacher:
+  model_id: Qwen/Qwen3.8-27B
+  family: qwen3.8
+  quantization: FP8
+  parameter_count_b: 27
+  prompt_version: teacher-v2-downstream-aware-qwen38-thinking3500
+  inference_seed: 20261119
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  max_output_tokens: 7000
+  thinking_enabled: true
+  reasoning_parser: qwen3
+  thinking_token_budget: 3500
+  include_reasoning: true
+  retries: 0
+
+smoke:
+  total_tasks: 2

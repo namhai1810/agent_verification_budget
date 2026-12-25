@@ -1,0 +1,22 @@
+schema_version: darc-qwen38-fulltree-ecp-config-v1
+
+output: results/darc_qwen38_fulltree_ecp_v2_500
+probe_split: qwen38_v2_500
+protocol_config: configs/darc_qwen38_fulltree_500_qwen3_embedding.yaml
+accounting_csv: results/darc_qwen38_matched_500/tables/task_results.csv
+rl_baseline_root: results/darc_qwen38_fulltree_rl_500
+paper_baselines_csv: results/darc_qwen38_paper_baselines_500/tables/task_results.csv
+direct_solve_reference_tokens: 1917049
+default_variant: cp3_anchor
+
+ecp:
+  clip_ratio: 0.2
+  updates_per_rollout: 4
+  critic_weight: 0.5
+  cf_weight: 1.0
+  cost_weight: 0.25
+  harm_penalty: 1.0
+  cf_label_smoothing: 0.05
+  cf_dropout: 0.25
+  dual_pace_lr: 0.15
+

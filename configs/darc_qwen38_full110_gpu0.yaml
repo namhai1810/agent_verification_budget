@@ -1,0 +1,82 @@
+schema_version: darc-qwen38-full-v2
+
+data:
+  frozen_root: data/cbv_bench_v01_frozen_28102026
+  extension_root: results/cbv_train_l2_extension_12112026
+  extension_selection_manifest: results/cbv_train_l2_extension_12112026/selection/bigcodebench_train_l2_extension.json
+  outcome_table: results/darc_v052_synergy_audit/tables/task_outcome_patterns.csv
+  # Several prior pilots reused the same task IDs. The union reserves them once,
+  # including selections from incomplete verification runs.
+  allow_overlapping_exclusion_manifests: true
+  excluded_experiment_manifest: results/darc_qwen38_vvv40/selection/selected_tasks.json
+  additional_excluded_experiment_manifests:
+    - results/darc_qwen38_full20/selection/selected_tasks.json
+    - results/darc_qwen38_full20_extra_gpu2/selection/selected_tasks.json
+    - results/darc_qwen38_full40_gpu0/selection/selected_tasks.json
+    - results/darc_qwen38_full40_gpu2/selection/selected_tasks.json
+    - results/darc_qwen38_vvv40_full8/selection/selected_tasks.json
+    - results/darc_qwen38_full30_prospective_gpu2/selection/selected_tasks.json
+    - results/darc_qwen38_full30_extra_gpu0/selection/selected_tasks.json
+    - results/darc_qwen38_full10_extra_gpu0/selection/selected_tasks.json
+    - results/darc_qwen38_full45_gpu0/selection/selected_tasks.json
+    - results/darc_qwen38_full45_gpu2/selection/selected_tasks.json
+    - results/darc_execution_repair_qwen38/selection/selected_tasks.json
+    - results/darc_qwen38_artifact_free/selection/selected_tasks.json
+    - results/darc_qwen38_artifact_free_infra_followup/selection/selected_tasks.json
+    - results/darc_qwen38_variant_b_extension_70/selection/selected_tasks.json
+    - results/darc_qwen38_variant_b_thinking_30/selection/selected_tasks.json
+    - results/darc_qwen38_variant_b_thinking_budget_30/selection/selected_tasks.json
+    - results/darc_qwen38_variant_c_100/selection/selected_tasks.json
+    - results/darc_qwen38_variant_d_100/selection/selected_tasks.json
+    - results/darc_qwen38_problem_only_30/selection/selected_tasks.json
+    - results/darc_qwen38_problem_only_thinking_30/selection/selected_tasks.json
+    - results/darc_qwen38_problem_only_thinking_budget_30/selection/selected_tasks.json
+  base_selection_manifest: results/darc_qwen38_full70_gpu1/selection/selected_tasks.json
+  split: train
+
+selection:
+  # Retain the original 70 tasks and add 20 tasks to each cohort.
+  seed: 60
+  old_oracle_unsolvable: 55
+  single_verify_rescued: 0
+  sss_correct: 55
+  multi_verify_required: 0
+
+runtime:
+  output_root: results/darc_qwen38_full110_gpu0
+  run_id: darc_qwen38_full110_gpu0
+  progress: true
+  student_base_url: http://127.0.0.1:8015/v1
+  teacher_base_url: http://127.0.0.1:8016/v1
+  api_key_env: VLLM_API_KEY
+  timeout_seconds: 900
+  evaluator_timeout_seconds: 30
+  evaluator_memory_mb: 4096
+  evaluator_max_processes: 1
+  dataset_configs:
+    humaneval: configs/cbv_bench_v2.yaml
+    livecodebench: configs/cbv_bench_livecodebench_v2.yaml
+    bigcodebench: configs/cbv_bench_bigcodebench_v2.yaml
+
+student:
+  model_id: Qwen/Qwen2.5-Coder-7B-Instruct-AWQ
+
+teacher:
+  model_id: Qwen/Qwen3.8-27B
+  family: qwen3.8
+  quantization: FP8
+  parameter_count_b: 27
+  prompt_version: teacher-v2-downstream-aware-qwen38-thinking3500
+  inference_seed: 20261119
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  max_output_tokens: 7000
+  thinking_enabled: true
+  reasoning_parser: qwen3
+  thinking_token_budget: 3500
+  include_reasoning: true
+  retries: 0
+
+smoke:
+  total_tasks: 2

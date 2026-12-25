@@ -1,783 +1,177 @@
-# DARC v0.5 — Model and Offline-RL Flow
+# DARC Full-Tree Budgeted Policy Optimization
 
-This document describes the architecture, data representation, target construction,
-training objectives, decision policy, and budget accounting used by **DARC v0.5 —
-Conservative Budget-Aware Offline RL**.
+**Active policy:** DARC Full-Tree · Qwen3 Embedding · No Anchor.
 
-## 1. Problem definition
+DARC learns when to ask a Teacher to verify an intermediate result. It optimizes final task correctness under a shared Teacher-token budget across a fixed Planner → Coder → Reviewer workflow. At each checkpoint it emits one probability of asking for verification. During training, the objective uses all eight recorded Skip/Verify trajectories to propagate the consequences of later decisions back to earlier actions.
 
-The workflow contains three fixed checkpoints:
+The active configuration reuses the matched 500-task No Anchor policy, which reaches **62.33% accuracy at 2,748,088 actual Teacher tokens** on cross-fitted replay. [Active configuration](../configs/darc_qwen38_fulltree_500_qwen3_no_anchor.yaml) · [Original Qwen3 comparison](../results/darc_qwen38_fulltree_500_qwen3_embedding/report/darc_fulltree_report.md)
 
-```text
-CP1 Planner → CP2 Coder → CP3 Reviewer → Final correctness
-       S/V          S/V          S/V
-```
+## 1. Main flow
 
-At each checkpoint, the controller chooses one of two actions:
+~~~text
+OFFLINE TRAINING
+Cached Full-8 trees
+  ├─ 7 pre-action states ── frozen Qwen3 Embedding + observable features
+  │                           └─ budget-conditioned policy ── 7 Verify probabilities
+  └─ 8 terminal outcomes and recorded token costs
+                               └─ exact path-weighted objective ── AdamW update
 
-- `S` — Skip Teacher verification.
-- `V` — invoke the Teacher to verify and potentially revise the current artifact.
+SEQUENTIAL DECISION AND REPLAY
+Public task + current artifact + observed history + budget allowance
+  → frozen features → DARC Verify probability → threshold + global token reserve
+  → one selected action → resulting artifact and next checkpoint
+  → completed-call token usage updates the ledger → terminal correctness
+~~~
 
-The objective is to maximize final correctness under a global Teacher-token budget:
+The Qwen2.5-Coder-7B Student generates the Planner, Coder, and Reviewer artifacts. The Qwen3.8-27B-FP8 Teacher verifies an artifact only on a Verify edge. The experiment replays their cached execution traces. The DARC policy network is the trainable component.
 
-$$
-\max_\pi \; \mathbb{E}[Y_{final}]
-\quad\text{subject to}\quad
-\sum c_{teacher} \le B_{global}.
-$$
+## 2. Data and decision tree
 
-DARC v0.5 is a **finite-horizon offline-RL controller**, not an online PPO or DQN
-system. Training does not invoke the Student or Teacher again. Instead, the model
-learns from counterfactual trajectories already collected in CBV-Bench Level 2.
+Each task has seven branch-specific pre-action states and eight terminal trajectories. The matched 500-task cohort has 3,500 states and 4,000 outcomes across 312 BigCodeBench, 94 HumanEval and 94 LiveCodeBench tasks.
 
-Each complete Level-2 task contains all eight trajectories:
-
-```text
-SSS, SSV, SVS, SVV, VSS, VSV, VVS, VVV
-```
-
-### 1.1. Main flow at a glance
-
-The complete system has four stages:
-
-```text
-Recorded Level-2 branches
-        ↓
-Observable state representation
-        ↓
-Q-success, Q-cost, effect-risk, and immediate-cost prediction
-        ↓
-Budget-feasible conservative Verify/Skip decisions
-```
-
-```mermaid
-flowchart TD
-    D[CBV-Bench Level 2<br/>8 recorded trajectories per task]
-    S[Build one of 7 observable states<br/>START, S, V, SS, SV, VS, VV]
-    E[Frozen UniXcoder<br/>task, artifact, history, roles]
-    F[State fusion<br/>downstream attention + action history + budget]
-    H[Four prediction heads<br/>Q-success, Q-cost, effect, immediate cost]
-    M[Cross-fitted ensemble<br/>mean predictions + uncertainty]
-    U[Conservative utility<br/>gain - risk - uncertainty - token price]
-    G{Global budget feasible<br/>and utility above margin?}
-    SK[Skip]
-    VE[Verify]
-    TS[Follow the recorded Skip branch<br/>and observe the next artifact]
-    TV[Follow the recorded Verify branch<br/>and observe the next artifact]
-    B[If Verify: charge actual tokens<br/>to the global budget ledger]
-    C{CP3 complete?}
-    N[Construct the next observable state]
-    Y[Read terminal final correctness]
-    R[Continue to the next task<br/>with the remaining global budget]
-
-    D --> S --> E --> F --> H --> M --> U --> G
-    G -- No --> SK --> TS --> C
-    G -- Yes --> VE --> TV --> B --> C
-    C -- No --> N --> E
-    C -- Yes --> Y --> R
-```
-
-The corresponding training flow is:
-
-```text
-For each observable state and budget allowance
-        ↓
-Force action S and replay one continuation policy
-Force action V and replay the same continuation policy
-        ↓
-Read terminal correctness and cumulative Teacher cost
-        ↓
-Construct Q-success, Q-cost, effect, and immediate-cost targets
-        ↓
-Train cross-fitted ensemble members
-        ↓
-Tune the conservative decision rule on validation only
-```
-
-The most important separation is that recorded future outcomes and costs may be
-used to construct offline training targets, but they are not exposed to the policy
-as inference-time inputs.
-
-## 2. State tree and branch consistency
-
-Three binary decisions produce seven non-terminal decision states:
-
-```text
-CP1: START
-CP2: S, V
-CP3: SS, SV, VS, VV
-```
-
-The number of decision states is:
-
-$$
-1 + 2 + 4 = 7.
-$$
-
-The eight trajectories are the eight terminal leaves after CP3. Decision states
-and terminal trajectories are different concepts.
-
-```text
-                              START
-                         / S           \ V
-                       S                 V
-                   / S   \ V         / S   \ V
-                  SS      SV         VS      VV
-                 / \     / \        / \     / \
-              SSS SSV SVS SVV    VSS VSV VVS VVV
-```
-
-Transitions are branch-consistent. For example:
-
-```text
-State V  + action S → state VS
-State V  + action V → state VV
-State SV + action V → terminal SVV
-```
-
-The artifact at the next state must come from the same observed prefix. The
-controller cannot use an artifact, outcome, or realized cost from another future
-branch.
-
-## 3. MDP formulation
-
-### 3.1. Observable state
-
-At checkpoint $t$, the model receives only information available at decision time:
-
-$$
-s_t=(x_{task},x_{artifact},x_{history},r_t,d_t,h_t,A_t).
-$$
-
-The terms are:
-
-- $x_{task}$: task or problem description.
-- $x_{artifact}$: current intermediate artifact.
-- $x_{history}$: previously observed artifacts and decisions.
-- $r_t$: current agent role.
-- $d_t$: downstream roles and dependencies.
-- $h_t$: action prefix, such as `S`, `V`, `SV`, or `VV`.
-- $A_t$: current per-task allowance.
-
-Future artifacts, final outcomes, realized future costs, and oracle-best descendants
-are not inference features.
-
-### 3.2. Action
-
-$$
-a_t\in\{S,V\}.
-$$
-
-### 3.3. Terminal outcome and cost
-
-Final correctness is binary:
-
-$$
-Y_T\in\{0,1\}.
-$$
-
-Cumulative Teacher cost from the current state is:
-
-$$
-C_T=\sum_{k=t}^{T}c_k.
-$$
-
-There is no intermediate correctness reward. The primary correctness signal is
-observed only at the terminal state. Because the workflow has only three steps,
-the implicit discount factor is $\gamma=1$.
-
-## 4. Input representation
-
-### 4.1. Frozen semantic encoder
-
-DARC uses frozen `microsoft/unixcoder-base` embeddings for:
-
-1. The task or problem.
-2. The current artifact.
-3. The observable workflow history.
-4. The current agent role.
-5. Downstream role and dependency descriptions.
-
-Long text is chunked with `max_length=512`, stride 480, and at most five chunks.
-Embeddings are cached so they do not need to be recomputed for every seed or epoch.
-
-Each of the four primary segments is projected to hidden dimension 128:
-
-$$
-z_i=\operatorname{GELU}(\operatorname{LayerNorm}(W_i e_i+b_i)).
-$$
-
-The projected segments are concatenated with standardized metadata:
-
-$$
-z_{state}=\operatorname{Fusion}
-([z_{task};z_{artifact};z_{history};z_{role};m]).
-$$
-
-### 4.2. Downstream attention
-
-The current state is used as the query, while downstream dependencies provide the
-keys and values:
-
-$$
-c=\operatorname{MHA}
-(Q=z_{state},K=z_{downstream},V=z_{downstream}).
-$$
-
-A learned gate controls how much downstream context enters the representation:
-
-$$
-g=\sigma(W_g[z_{state};c]+b_g),
-$$
-
-$$
-z_{semantic}=\operatorname{Trunk}
-(\operatorname{LayerNorm}(z_{state}+g\odot c)).
-$$
-
-The purpose is to represent the current artifact in relation to the downstream
-agents that will consume it later in the workflow.
-
-### 4.3. Action-history encoding
-
-The two previous actions are represented using learned embeddings:
-
-```text
-Padding = 0
-Skip    = 1
-Verify  = 2
-```
-
-Examples:
-
-| Prefix | Tokens |
-|---|---|
-| `START` | `[0, 0]` |
-| `S` | `[1, 0]` |
-| `V` | `[2, 0]` |
-| `SV` | `[1, 2]` |
-| `VV` | `[2, 2]` |
-
-The two embeddings are flattened and projected to a 64-dimensional vector.
-
-### 4.4. Budget encoding
-
-The per-task allowance $A$ is represented by three features:
-
-$$
-b_1=\frac{A}{B_{ref}},
-$$
-
-$$
-b_2=\frac{\log(1+A)}{\log(1+B_{ref})},
-$$
-
-$$
-b_3=\operatorname{clip}\left(\frac{A}{B_{ref}},0,2\right).
-$$
-
-These features are projected to a 64-dimensional vector.
-
-### 4.5. Joint representation
-
-```text
-Semantic state  → 64
-Action history  → 64
-Budget state    → 64
-                    ↓
-Concatenate     → 192
-Joint MLP       → 128 → 64
-```
-
-Formally:
-
-$$
-h=\operatorname{Joint}
-([z_{semantic};z_{action};z_{budget}]).
-$$
-
-## 5. Output heads
-
-The shared representation $h$ is passed to four output heads.
-
-### 5.1. Q-success head
-
-The head produces two logits:
-
-$$
-Q_y(s,S),\;Q_y(s,V).
-$$
-
-After a sigmoid transformation:
-
-$$
-Q_y(s,a)\approx
-P(Y_T=1\mid s_t=s,a_t=a,\pi_{continuation}).
-$$
-
-It estimates the probability of a correct final solution after taking Skip or
-Verify and following the specified continuation policy.
-
-### 5.2. Q-cost head
-
-The head produces:
-
-$$
-Q_c(s,S),\;Q_c(s,V),
-$$
-
-where:
-
-$$
-Q_c(s,a)\approx
-\mathbb{E}\left[\sum_{k=t}^{T}c_k
-\mid s_t=s,a_t=a,\pi_{continuation}\right].
-$$
-
-This is cumulative downstream cost, not only the current call cost. Cost is learned
-in `log1p` space and converted back with `expm1` during inference.
-
-### 5.3. Effect head
-
-The three-class effect head predicts:
-
-```text
-Harmful / No-change / Helpful
-```
-
-The label compares forced Verify and forced Skip under the same continuation:
-
-$$
-\Delta Y=Y_V-Y_S.
-$$
-
-- $\Delta Y=-1$: Harmful.
-- $\Delta Y=0$: No-change.
-- $\Delta Y=+1$: Helpful.
-
-### 5.4. Immediate-cost head
-
-The final head predicts the cost of a Teacher call at the current state:
-
-$$
-\hat c_{immediate}(s).
-$$
-
-This prediction is used by the hard action-feasibility gate.
-
-## 6. Q-target generation
-
-DARC v0.5 does not maximize over all future descendant trajectories. For every
-state, allowance, and forced action, the pipeline follows exactly one continuation
-policy:
-
-```text
-Force S or V
-     ↓
-Follow a fixed observable continuation policy
-     ↓
-Reach the recorded terminal trajectory
-     ↓
-Read final correctness and cumulative actual tokens
-```
-
-The targets are terminal Monte Carlo returns:
-
-$$
-\hat Q_y^\pi(s,a)=Y_T(s,a,\pi),
-$$
-
-$$
-\hat Q_c^\pi(s,a)=\sum_{k=t}^{T}c_k(s,a,\pi).
-$$
-
-### 6.1. Myopic targets
-
-After the forced action, all future checkpoints are forced to Skip:
-
-```text
-Forced action → S → S → terminal
-```
-
-Examples:
-
-| State | Skip target | Verify target |
+| Checkpoint | Current artifact | Previous actions defining the state |
 |---|---|---|
-| `START` | `SSS` | `VSS` |
-| `S` | `SSS` | `SVS` |
-| `V` | `VSS` | `VVS` |
-| `SV` | `SVS` | `SVV` |
-| `VV` | `VVS` | `VVV` |
+| CP1 · Planner | Plan just produced by the Planner | Empty history |
+| CP2 · Coder | Code generated after the chosen CP1 action | S or V |
+| CP3 · Reviewer | Reviewed artifact generated after both previous actions | SS, SV, VS, or VV |
+| Terminal | Evaluated final artifact | SSS, VSS, SVS, SSV, VVS, VSV, SVV, or VVV |
 
-A myopic target does not restrict inference to one Verify. The controller is
-queried again at every next state. For example:
+At CP2 on prefix V, the policy sees the code that follows CP1 Verify. The alternative CP2 state on prefix S has the code resulting from CP1 Skip. These snapshots can differ even on the same task, so each decision uses the state for its actual prefix.
 
-```text
-START chooses V → state V chooses V → state VV chooses S → VVS
-```
+Each leaf stores binary final correctness $Y_\tau$ and recorded Teacher tokens $C_\tau$. Each Verify edge stores its immediate Teacher-token cost, and each prefix stores the tokens from already completed Verifies. The dataset builder checks that summing Verify edge costs along any path reproduces the recorded leaf cost. [500-task fold assignments](../results/darc_qwen38_fulltree_500_qwen3_embedding/tables/task_folds.csv)
 
-### 6.2. Policy-aware targets
+## 3. Inputs and outputs
 
-After the forced action, the controller follows the current continuation policy:
+| Policy input | Representation and availability |
+|---|---|
+| Public problem | Task description, benchmark, difficulty and entry point |
+| Current artifact | Structured pre-action Planner, Coder or Reviewer snapshot for the current prefix |
+| Observed artifact history | Earlier artifact snapshots on the selected branch, serialized as text |
+| Current role | Short description of the agent's responsibility at this checkpoint |
+| Downstream dependencies | Text describing each downstream consumer's dependency on this state, conditioned on the public task, entry point and current artifact |
+| Numeric metadata | Observable checkpoint, role, artifact and code statistics, plus benchmark and difficulty metadata. Standardization statistics come from the training fold |
+| Previous actions | Up to two discrete actions represented by Skip, Verify and padding embeddings |
+| Budget | Current per-task allowance represented by three scalar transforms |
 
-```text
-Forced action → current policy → terminal
-```
-
-If `V` is forced at `START`, the continuation may produce `VSS`, `VSV`, `VVS`, or
-`VVV`. Only the trajectory selected by the policy is used. The pipeline does not
-invoke an oracle to choose the best future descendant.
-
-## 7. Offline policy iteration
-
-### 7.1. Iteration 0
-
-For policy-aware variants, the initial continuation policy comes from DARC v0.4:
+The budget input is based on the allowance $A$ and benchmark reference tokens per task $B_{\rm ref}$. Its three features are the allowance ratio, the normalized log allowance, and the allowance ratio clipped to $[0,2]$.
 
 $$
-\pi_0=\pi_{DARC-v0.4}.
+\left[
+\frac{A}{\max(B_{\rm ref},1)},\quad
+\frac{\log(1+A)}{\log(1+\max(B_{\rm ref},1))},\quad
+\operatorname{clip}\left(\frac{A}{\max(B_{\rm ref},1)},0,2\right)
+\right].
 $$
 
-The pipeline constructs targets for $Q^{\pi_0}$, trains DARC v0.5, and tunes the
-conservative decision policy.
+The network outputs a scalar logit $z_\theta(s,A)$. Applying sigmoid gives $p_\theta(V\mid s,A)$ and its complement gives $p_\theta(S\mid s,A)$. The terminal outcomes and potential Teacher-token costs serve as training targets and replay measurements. At decision time, only the selected branch's observable state is scored. The usage of a Verify call is recorded after that call.
 
-For `myopic_targets`, continuation always chooses Skip, so target construction does
-not depend on the DARC v0.4 policy.
+## 4. Architecture
 
-### 7.2. Iteration 1
+### 4.1 Frozen semantic encoder
 
-A new policy is derived from the iteration-0 model:
+The encoder is **Qwen/Qwen3-Embedding-0.6B**, with 1,024-dimensional embeddings. Task text, current artifact, history, current role and dependency descriptions are encoded separately. Each text uses a 512-token window with stride 480 and at most five chunks. The encoder uses last-token pooling within a chunk, averages the chunk representations and L2-normalizes the result. Frozen features are cached and reused across folds and seeds.
 
-$$
-\pi_1=\operatorname{GreedyConservative}(Q^{\pi_0}).
-$$
+On this cohort, the encoding cache contains 11,940 unique texts and 14,730 encoded chunks. The manifest reports full token coverage for the task, current artifact, history and current-role fields. Three downstream dependency text entries hit the chunk limit. [Embedding coverage manifest](../results/darc_qwen38_fulltree_500_qwen3_embedding/run_manifest.json)
 
-Targets are regenerated as:
+### 4.2 State fusion and downstream attention
 
-$$
-\hat Q^{\pi_1}(s,a)=\operatorname{Rollout}(s,a,\pi_1),
-$$
+1. Four independent Linear → LayerNorm → GELU projections map the task, artifact, history and current-role embeddings from 1,024 to 128 dimensions.
+2. Their concatenation and the standardized numeric metadata pass through a fusion layer to produce a 128-dimensional state.
+3. Four-head attention uses the fused state as the query and the projected downstream dependency embeddings as keys and values. There are three dependency descriptions at CP1, two at CP2 and one at CP3. A padding mask restricts attention to the descriptions present at each checkpoint.
+4. A learned sigmoid gate modulates the attention context before a residual addition and layer normalization. The semantic trunk maps this state to 64 dimensions.
 
-and an iteration-1 model is trained. This is fitted policy evaluation followed by
-policy improvement.
+For example, CP1 uses descriptions of how the current plan affects the Coder, Reviewer and final evaluator. CP3 uses a description of how the final evaluator consumes the reviewed code. The dependency descriptions are assembled from the current observable state and workflow structure.
 
-### 7.3. Cross-fitting
+### 4.3 Action and budget fusion
 
-Training tasks are assigned to three folds. Each Q-model member excludes one fold
-from training. When continuation targets are generated for the next iteration, a
-task uses predictions from a model that did not train on that task's fold. This
-reduces self-target leakage.
+Each previous action uses a 32-dimensional embedding. The two positions are flattened and projected to 64 dimensions. The three budget scalars are independently projected to 64 dimensions. The semantic, action and budget vectors are concatenated into a 192-dimensional vector, mapped through a 128 → 64 MLP and projected to one logit. The configured dropout is 0.15.
 
-## 8. Training objectives
+Each CV seed and fold trains its own copy of this policy. The fold model supplies its held-out task's action probabilities. Aggregation across seeds reports the variation across repeated fits of that policy.
 
-### 8.1. Q-success loss
+## 5. Exact optimization over the full tree
+
+For one task the network produces seven probabilities for the seven pre-action states. The probability of a trajectory is the product of its three decisions, evaluated at its own prefixes. For VSV, for instance, let $p_h$ denote the Verify probability at prefix $h$ with that prefix's allowance.
 
 $$
-\mathcal L_{success}
-=\frac{1}{|\mathcal M|}
-\sum_{(i,a)\in\mathcal M}
-\operatorname{BCEWithLogits}(\hat q_{i,a},y_{i,a}).
+P_\theta(\mathrm{VSV})
+=
+p_\varnothing\, (1-p_\mathrm{V})\, p_\mathrm{VS}.
 $$
 
-The action mask $\mathcal M$ excludes invalid Verify targets at zero allowance.
-
-### 8.2. Cumulative-cost loss
-
-The target is normalized in log space:
+Adding all eight leaf probabilities gives 1. Given recorded correctness and cost for each leaf, the expected quantities are finite sums.
 
 $$
-\tilde C=\frac{\log(1+C)-\mu_C}{\sigma_C},
+\mathbb{E}_\theta[Y]=\sum_\tau P_\theta(\tau)Y_\tau,
+\qquad
+\mathbb{E}_\theta[C]=\sum_\tau P_\theta(\tau)C_\tau .
 $$
 
-and optimized with Smooth-L1:
+As a check, the expected cost also equals the sum of **probability of reaching the prefix × probability of Verify at that prefix × immediate Verify cost** over the seven states. This identity accounts for shared Verify prefixes by their reach probabilities.
+
+The training algorithm takes gradients through the path probabilities. Moving the CP1 Verify probability up shifts probability mass to trajectories beginning with V. The desirability of that shift depends on correctness and cost in the whole V subtree relative to the S subtree, weighted by the policy's later decisions. This is how training accounts for downstream verification opportunities without supervised labels for the best path.
+
+### 5.1 Budget-aware objective
+
+The implementation maximizes the following objective, averaged over tasks. $b$ is the budget fraction, $B_b=b B_{\rm ref}$ is the target Teacher cost per task, and $\lambda_b$ is a nonnegative multiplier for that fraction.
 
 $$
-\mathcal L_{cost}=\operatorname{SmoothL1}(\hat C,\tilde C).
+J_b(\theta)
+=
+\mathbb{E}_\theta[Y]
+-\lambda_b\frac{\mathbb{E}_\theta[C]-B_b}{\max(B_{\rm ref},1)}
++0.002\,\overline{\mathcal H}.
 $$
 
-### 8.3. Immediate-cost loss
+The bars denote reach-weighted sums over states divided by three decisions. Entropy rewards a less deterministic training policy. The multiplier starts at 0.05 and is updated once per main epoch using the observed normalized expected-cost excess, a learning rate of 0.10, and clipping to $[0,20]$. This makes expected cost a soft constraint during training.
 
-$$
-\mathcal L_{immediate}
-=\operatorname{SmoothL1}(\hat c_{immediate},\tilde c_{immediate}).
-$$
+Training budgets are 25%, 50%, 75% and 100% of the policy's reference cost. At each cached prefix, training uses $A=\max(B_b-\text{tokens already spent on that prefix},0)$. Each fold model computes its reference cost from the four training folds. The global replay cap uses the pooled VVV total or the chosen matched budget.
 
-### 8.4. Class-balanced focal effect loss
+### 5.2 Optimization schedule
 
-Because No-change is the dominant effect class:
+The randomly initialized policy trains for 60 epochs with the full-tree objective. The No Anchor variant sets warm-up epochs and the anchor KL weight to zero.
 
-$$
-\mathcal L_{effect}=w_y(1-p_y)^\gamma[-\log p_y],
-$$
+AdamW uses a learning rate of 0.0005, weight decay of 0.0001, task batches of 32 and gradient clipping at norm 5. Each task supplies its entire tree. Checkpoints save weights and fold-specific normalization. Training logs include loss, expected accuracy, token usage and multipliers per epoch. [Training history](../results/darc_qwen38_fulltree_500_qwen3_embedding/tables/training_history.csv)
 
-with `focal_gamma = 2.0` and effective class weights using `beta = 0.999`.
+## 6. Deterministic global-budget replay
 
-### 8.5. Total loss
+For $N$ tasks and budget fraction $b$, the benchmark sets the initial global budget to $\operatorname{round}(bB_{\rm pooled}N)$, where $B_{\rm pooled}$ is mean VVV Teacher cost across the evaluation cohort. The 500-task run includes a cap of **1,917,049 Teacher tokens**, equal to Direct Solve usage on the matched cohort. For each checkpoint in deterministic replay:
 
-$$
-\boxed{
-\mathcal L
-=1.0\mathcal L_{success}
-+0.35\mathcal L_{cost}
-+0.15\mathcal L_{immediate}
-+0.25\mathcal L_{effect}
-}
-$$
+1. Calculate the policy allowance as the smaller of the policy's $B_{\rm ref}$ and the remaining global tokens divided by the number of tasks remaining, including the current task. The allowance cap and the policy normalization use the checkpoint's training-fold reference.
+2. Score the state on the current prefix using the held-out task's fold model.
+3. Verify when the probability is at least 0.50 and the global ledger has at least 30,000 tokens remaining. Otherwise, Skip.
+4. On Verify, apply the recorded branch transition and debit its recorded tokens after the action. On Skip, advance along the Skip edge with zero Teacher cost.
+5. Follow the resulting branch to the next checkpoint, then read final correctness at the selected leaf.
 
-Primary optimization settings:
+The allowance influences the policy score. The reserve determines admission against the global ledger. The maximum observed Verify edge cost was 11,762 tokens, below the 30,000-token reserve. This makes the recorded replay globally budget-feasible. Live use requires an enforced per-call spending bound for the same reserve rule. [500-task integrity audit](../results/darc_qwen38_fulltree_500_qwen3_embedding/integrity.json)
 
-- AdamW optimizer.
-- Learning rate `7e-4`.
-- Weight decay `1e-4`.
-- Gradient clipping at `5.0`.
-- At most 60 epochs.
-- Early-stopping patience of 10 epochs.
+The stochastic evaluation integrates raw path probabilities and their cost expectations using the training-style allowance. Deterministic evaluation applies thresholding and the global reserve. Accuracy and tokens below come from deterministic replay.
 
-Checkpoint selection uses:
+## 7. Reference results on 500 tasks
 
-$$
-\mathcal L_{val-select}
-=\mathcal L_{val-success}+0.35\mathcal L_{val-cost}.
-$$
+The five outer folds keep every task's seven states and eight trajectories together. Each task is scored by a model fitted on the other four folds, across three seeds (20261031, 20261101 and 20261117).
 
-## 9. Ensemble prediction and uncertainty
+| Global Teacher-token cap | Accuracy | Actual Teacher tokens |
+|---:|---:|---:|
+| 0 | 39.40% | 0 |
+| 1,800,219 · 25% | 55.00% | 1,772,536 |
+| 1,917,049 · Direct Solve reference | 55.73% | 1,891,325 |
+| 3,600,439 · 50% | 62.33% | 2,748,088 |
+| 5,400,658 · 75% | 62.33% | 2,748,088 |
+| 7,200,878 · 100% | 62.33% | 2,748,088 |
 
-For ensemble members $m=1,\ldots,M$, the member-level advantage is:
+At full budget, No Anchor uses 4,079,608 total Student + Teacher tokens. Its paired accuracy difference versus fixed CP3 is +0.13 percentage points, with a 95% interval of [−0.13, +0.40]. Fixed CP3 uses 2,591,163 Teacher tokens. [500-task comparison](../results/darc_qwen38_fulltree_value_500/report/comparison.md)
 
-$$
-A^{(m)}(s)=Q_y^{(m)}(s,V)-Q_y^{(m)}(s,S).
-$$
+## 8. Implementation and reproducibility
 
-The ensemble mean and uncertainty are:
+| Component | Source |
+|---|---|
+| Full-8 tree tensors, prefix states and cost identity | [darc_fulltree_data.py](agent_verify/analysis/darc_fulltree_data.py) |
+| Encoder, embedding cache and dependency descriptions | [darc_data.py](agent_verify/analysis/darc_data.py) |
+| Policy architecture and checkpoint format | [darc_fulltree_model.py](agent_verify/analysis/darc_fulltree_model.py) |
+| Exact leaf probabilities and objective | [darc_fulltree_objective.py](agent_verify/analysis/darc_fulltree_objective.py) |
+| Policy training, optimizer and multiplier updates | [darc_fulltree_training.py](agent_verify/analysis/darc_fulltree_training.py) |
+| Fold construction, strict replay and aggregation | [darc_fulltree_experiment.py](agent_verify/analysis/darc_fulltree_experiment.py) |
+| Seeds, budget and architecture settings | [Active No Anchor config](../configs/darc_qwen38_fulltree_500_qwen3_no_anchor.yaml) |
+| Per-budget results and decision traces | [CV summary](../results/darc_qwen38_fulltree_500_qwen3_embedding/tables/cv_summary.csv), [decision trace](../results/darc_qwen38_fulltree_500_qwen3_embedding/tables/decision_trace.csv) |
 
-$$
-\bar A(s)=\frac{1}{M}\sum_m A^{(m)}(s),
-$$
-
-$$
-\sigma_A(s)=\operatorname{Std}_m[A^{(m)}(s)].
-$$
-
-The member-level additional cumulative cost is:
-
-$$
-\Delta C^{(m)}
-=\max(Q_c^{(m)}(s,V)-Q_c^{(m)}(s,S),0).
-$$
-
-The model computes corresponding means and standard deviations for additional cost
-and immediate call cost.
-
-## 10. Conservative decision policy
-
-The lower-confidence advantage is:
-
-$$
-A_{lower}=\bar A-\beta_A\sigma_A.
-$$
-
-The upper-confidence additional cost is:
-
-$$
-C_{upper}=\bar{\Delta C}+\beta_C\sigma_C.
-$$
-
-Dynamic budget pressure is:
-
-$$
-P(A)=\left(\frac{B_{ref}}{\max(A,1)}\right)^\eta,
-$$
-
-which produces the dynamic token price:
-
-$$
-\lambda(A)=\lambda_0P(A).
-$$
-
-The final decision utility is:
-
-$$
-\boxed{
-U(s)
-=A_{lower}
--w_H P(Harmful\mid s)
--\lambda(A)\frac{C_{upper}}{B_{ref}}
-}
-$$
-
-The policy selects Verify when:
-
-$$
-U(s)>m
-$$
-
-and the action passes the hard feasibility gate. Here, $m$ is a
-validation-tuned decision margin.
-
-## 11. Budget semantics
-
-Three budget quantities must be kept separate.
-
-### 11.1. Global remaining budget
-
-$$
-B_{remaining}=B_{initial}-\text{actual tokens already spent}.
-$$
-
-This is the strict actual-token ledger shared by the complete replay.
-
-### 11.2. Per-task allowance
-
-$$
-A_i=\frac{B_{remaining}}{\text{number of unprocessed tasks}}.
-$$
-
-The allowance is an observable shadow allocation used for budget conditioning and
-dynamic token pricing. It is not a hard cap for an individual task.
-
-### 11.3. Hard-call reserve
-
-A Verify action is admitted only when:
-
-$$
-B_{remaining}\ge8192
-$$
-
-and:
-
-$$
-\hat c_{immediate}+\sigma_{immediate}\le B_{remaining}.
-$$
-
-Only after the action has been fixed is its recorded actual cost revealed and
-deducted from the global ledger. Realized future cost is never used to choose the
-online action.
-
-### 11.4. Corrected budget-state bug
-
-The training allowances are:
-
-```text
-[0, 1228, 2456, 3684, 4912]
-```
-
-The original bug directly compared these allowances with the 8192-token hard-call
-reserve, incorrectly masking every Verify target. The corrected semantics are:
-
-- Allowance is only an allocation feature and shadow price.
-- The hard reserve is compared only with the global budget.
-- Every positive allowance receives forced-Verify supervision.
-- Only zero allowance masks the Verify target.
-
-During positive-allowance target construction, the environment receives enough
-synthetic global capacity for every remaining call. This applies only to target
-construction; inference still uses the strict global actual-token ledger.
-
-## 12. End-to-end inference flow
-
-```text
-Initialize global Teacher-token budget
-                 │
-                 ▼
-Deterministically order tasks by seed
-                 │
-                 ▼
-allowance = remaining budget / remaining tasks
-                 │
-                 ▼
-Build the observable state at CP1
-                 │
-                 ▼
-Frozen UniXcoder + state/history/budget fusion
-                 │
-                 ▼
-Predict Q-success, Q-cost, effect risk, and immediate cost
-                 │
-                 ▼
-Aggregate ensemble means and uncertainties
-                 │
-                 ▼
-Compute conservative decision utility
-                 │
-        ┌────────┴────────┐
-        │                 │
-        S                 V
-        │        Check strict global feasibility
-        │                 │
-        └────────┬────────┘
-                 ▼
-Follow the exact recorded branch and observe the next artifact
-                 │
-          If V, charge actual tokens
-                 │
-                 ▼
-Repeat at CP2 and CP3
-                 │
-                 ▼
-Read terminal final correctness
-                 │
-                 ▼
-Continue to the next task with the remaining global budget
-```
-
-## 13. Model selection and current empirical status
-
-The original v0.5 experiment used 381 Level-2 training tasks and 98 validation
-tasks. The later scaling experiment retained the same Myopic iteration-0 algorithm
-and expanded training to 531 tasks while leaving validation unchanged.
-
-The current development candidate is:
-
-```text
-DARC v0.5 Myopic Targets — Iteration 0
-```
-
-Original validation comparison:
-
-| Policy | Accuracy | Actual tokens | Calls |
-|---|---:|---:|---:|
-| DARC v0.5 Myopic i0 | 52.04% | 186,867 | 116.3 |
-| C3 MultiHistory Continuation | 52.04% | 345,349 | 206.0 |
-| C3 MultiHistory Myopic | 52.04% | 357,291 | 211.0 |
-| Never Verify | 46.94% | 0 | 0 |
-
-The appropriate interpretation is:
-
-- DARC currently shows its clearest benefit in **token efficiency**.
-- DARC does not yet provide a raw-accuracy win over C3 on this validation set.
-- Iteration 1 did not improve over iteration 0.
-- Approximately 95% of selected Verify calls remain No-change interventions.
-- Seed instability remains substantial: different seeds can obtain the same
-  accuracy while spending very different token amounts.
-- Because validation contains only 98 tasks and is also used for model and policy
-  selection, these results do not establish confirmatory superiority.
-
-## 14. Key takeaways
-
-1. DARC v0.5 learns over **seven observable decision states**; it does not treat the
-   eight trajectories as eight independent states.
-2. `Myopic` describes target construction. It does not prevent the policy from
-   verifying at multiple checkpoints during inference.
-3. Q-success and Q-cost are learned separately; the policy later scalarizes gain,
-   risk, uncertainty, and cost.
-4. Per-task allowance is a shadow allocation; global remaining budget is the hard
-   ledger.
-5. Offline outcomes and costs construct training targets but are never exposed as
-   online decision features.
-6. The current best candidate is Myopic iteration 0. Learned continuation and
-   policy improvement have not yet demonstrated a measurable benefit.
-
-## 15. Source map
-
-- `src/agent_verify/analysis/darc_v05_model.py`: neural architecture, output heads,
-  ensemble prediction, and uncertainty.
-- `src/agent_verify/analysis/darc_v05_training.py`: target construction, losses,
-  cross-fitting, training, and conservative policy score.
-- `src/agent_verify/analysis/darc_v05_env.py`: branch-consistent offline replay and
-  strict budget accounting.
-- `src/agent_verify/analysis/darc_v05_experiment.py`: policy iteration, policy-grid
-  tuning, evaluation, and artifact generation.
-- `configs/darc_v05_offline_rl.yaml`: seeds, architecture parameters, loss weights,
-  policy grid, and budget configuration.
-- `src/final_report_241026.md`, Section 30: results, figures, diagnostics, and current
-  conclusions.
+The 15 evaluated checkpoints are under `results/darc_qwen38_fulltree_500_qwen3_embedding/checkpoints/crossval/no_anchor/`. Run `bash scripts/run_darc_fulltree.sh --crossval --resume` to replay them using the default preset. The replay writes a separate report under `results/darc_qwen38_fulltree_500_qwen3_no_anchor/`. A final fit on all 500 tasks would require an independent evaluation.

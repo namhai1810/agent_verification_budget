@@ -27,6 +27,7 @@ def network_class() -> Any:
             *,
             output_dim: int = 1,
             use_downstream_attention: bool = True,
+            with_critic: bool = False,
         ) -> None:
             super().__init__()
             hidden = int(params.get("hidden_dim", 128))
@@ -75,8 +76,9 @@ def network_class() -> Any:
                 nn.GELU(),
             )
             self.policy_head = nn.Linear(hidden // 2, output_dim)
+            self.value_head = nn.Linear(hidden // 2, 1) if with_critic else None
 
-        def forward(self, batch: dict[str, Any]) -> Any:
+        def forward(self, batch: dict[str, Any], *, return_value: bool = False) -> Any:
             projected = [
                 layer(batch[name])
                 for layer, name in zip(
@@ -104,7 +106,12 @@ def network_class() -> Any:
             actions = self.action_projection(self.action_embedding(batch["actions"]).flatten(1))
             budget = self.budget_projection(batch["budget"])
             hidden = self.joint(torch.cat((semantic, actions, budget), dim=1))
-            return self.policy_head(hidden).squeeze(1)
+            logits = self.policy_head(hidden).squeeze(1)
+            if return_value:
+                if self.value_head is None:
+                    raise ValueError("The policy has no critic")
+                return logits, self.value_head(hidden).squeeze(1)
+            return logits
 
     return DARCFullTreePolicy
 

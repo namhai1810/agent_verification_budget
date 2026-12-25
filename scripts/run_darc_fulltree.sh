@@ -4,7 +4,7 @@ set -Eeuo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${PROJECT_ROOT}"
 
-CONFIG="configs/darc_qwen38_fulltree.yaml"
+CONFIG="configs/darc_qwen38_fulltree_500_qwen3_no_anchor.yaml"
 MODE=""
 RESUME=0
 while [[ $# -gt 0 ]]; do
@@ -21,12 +21,16 @@ if [[ -z "${MODE}" ]]; then
   exit 2
 fi
 
-OUTPUT_ROOT="$(/home/llm/hainn/miniconda3/envs/agent_verify/bin/python - "${CONFIG}" <<'PY'
+readarray -t CONFIG_VALUES < <(/home/llm/hainn/miniconda3/envs/agent_verify/bin/python - "${CONFIG}" <<'PY'
 import sys, yaml
 with open(sys.argv[1], encoding="utf-8") as handle:
-    print(yaml.safe_load(handle)["output"]["root"])
+    config = yaml.safe_load(handle)
+    print(config["output"]["root"])
+    print(config["data"]["expected_tasks"])
 PY
-)"
+)
+OUTPUT_ROOT="${CONFIG_VALUES[0]}"
+EXPECTED_TASKS="${CONFIG_VALUES[1]}"
 mkdir -p "${OUTPUT_ROOT}/logs"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG="${OUTPUT_ROOT}/logs/${MODE#--}_${STAMP}.log"
@@ -43,7 +47,7 @@ if [[ "${RESUME}" -eq 1 ]]; then
 fi
 
 echo "DARC Full-Tree mode: ${MODE}"
-echo "Data: 210 Qwen3.8 Full-8 training tasks; validation/frozen/prospective forbidden"
+echo "Data: ${EXPECTED_TASKS} Qwen3.8 Full-8 training tasks; validation/frozen/prospective forbidden"
 echo "Config: ${CONFIG}"
 echo "Output: ${OUTPUT_ROOT}"
 echo "Log: ${LOG}"

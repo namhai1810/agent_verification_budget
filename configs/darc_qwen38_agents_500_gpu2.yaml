@@ -1,0 +1,23 @@
+data:
+  frozen_root: data/cbv_bench_v01_frozen_28102026
+  task_manifest: results/darc_qwen38_matched_500/tables/task_manifest.csv
+  expected_tasks: 500
+
+runtime:
+  cbv_config: configs/cbv_bench_v2.yaml
+  output_root: results/darc_qwen38_agents_500_gpu2
+  run_id: darc_qwen38_agents_500_gpu2
+  evaluator_timeout_seconds: 30
+  evaluator_memory_mb: 4096
+  evaluator_max_processes: 1
+
+model:
+  model_id: Qwen/Qwen3.8-27B
+  base_url: http://127.0.0.1:8017/v1
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 20
+  inference_seed: 20261118
+  max_output_tokens: 7000
+  thinking_token_budget: 3500
+  timeout_seconds: 900
